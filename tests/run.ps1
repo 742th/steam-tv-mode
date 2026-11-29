@@ -7,6 +7,15 @@ function Assert-True ($condition, $message) {
     if (-not $condition) { throw $message }
 }
 try {
+    if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
+        . (Join-Path $root 'display-mode.ps1')
+        $screens = @(Get-CurrentScreens)
+        Assert-True ($screens.Count -gt 0) 'The Windows PowerShell screen query returned no displays'
+        Assert-True (@($screens | Where-Object Primary).Count -eq 1) 'The Windows PowerShell screen query did not identify a primary display'
+        foreach ($screen in $screens) {
+            Assert-True ($screen.DeviceName -and $null -ne $screen.Bounds.Right) 'The Windows PowerShell screen query lost the name or bounds'
+        }
+    }
     New-Item -ItemType Directory $temp | Out-Null
     $env:LOCALAPPDATA = $temp
     $env:WINDIR = $temp

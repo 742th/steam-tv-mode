@@ -47,13 +47,30 @@ function Get-MonitorRows {
     }
 }
 
+function Get-CurrentScreens {
+    # Screen.AllScreens может вернуть кэш предыдущей раскладки. Новый процесс
+    # читает список заново после каждой команды переключения.
+    $query = @'
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.Screen]::AllScreens |
+    Select-Object DeviceName, Bounds, Primary |
+    ConvertTo-Json -Depth 3 -Compress
+'@
+    $command = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($query))
+    $powershell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $json = & $powershell -NoProfile -NonInteractive -EncodedCommand $command | Out-String
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($json)) {
+        throw "Не удалось получить актуальный список экранов (код $LASTEXITCODE)."
+    }
+    $json | ConvertFrom-Json
+}
+
 function Get-ActiveMonitorRecords {
     param([Parameter(Mandatory = $true)][string]$ToolPath)
 
     $Rows = @(Get-MonitorRows -ToolPath $ToolPath)
-    Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
-    $Screens = @([System.Windows.Forms.Screen]::AllScreens)
-    $PrimaryDeviceName = [System.Windows.Forms.Screen]::PrimaryScreen.DeviceName
+    $Screens = @(Get-CurrentScreens)
     $ActiveRecords = @()
 
     foreach ($Screen in $Screens) {
@@ -74,7 +91,7 @@ function Get-ActiveMonitorRecords {
             X = $Screen.Bounds.X
             Y = $Screen.Bounds.Y
             Right = $Screen.Bounds.Right
-            IsPrimary = ($Screen.DeviceName -ieq $PrimaryDeviceName)
+            IsPrimary = $Screen.Primary
         }
     }
 
