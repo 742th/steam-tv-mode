@@ -16,6 +16,20 @@ try {
             Assert-True ($screen.DeviceName -and $null -ne $screen.Bounds.Right) 'The Windows PowerShell screen query lost the name or bounds'
         }
     }
+    & {
+        . (Join-Path $root 'display-mode.ps1')
+        function Get-ScreenJson {
+            '[{"DeviceName":"DISPLAY1","Primary":true},{"DeviceName":"DISPLAY2","Primary":false}]'
+        }
+        function Get-MonitorRows {
+            param($ToolPath)
+            foreach ($name in 'DISPLAY1', 'DISPLAY2') {
+                [pscustomobject]@{Name = $name; 'Monitor ID' = "id-$name"}
+            }
+        }
+        $records = @(Get-ActiveMonitorRecords -ToolPath 'fixture')
+        Assert-True (($records.MonitorId -join ',') -eq 'id-DISPLAY1,id-DISPLAY2') 'Two displays must match two distinct monitor IDs'
+    }
     New-Item -ItemType Directory $temp | Out-Null
     $env:LOCALAPPDATA = $temp
     $env:WINDIR = $temp

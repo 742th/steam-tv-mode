@@ -47,7 +47,7 @@ function Get-MonitorRows {
     }
 }
 
-function Get-CurrentScreens {
+function Get-ScreenJson {
     # Screen.AllScreens может вернуть кэш предыдущей раскладки. Новый процесс
     # читает список заново после каждой команды переключения.
     $query = @'
@@ -63,7 +63,12 @@ Add-Type -AssemblyName System.Windows.Forms
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($json)) {
         throw "Не удалось получить актуальный список экранов (код $LASTEXITCODE)."
     }
-    $json | ConvertFrom-Json
+    $json
+}
+
+function Get-CurrentScreens {
+    $screens = Get-ScreenJson | ConvertFrom-Json
+    foreach ($screen in $screens) { $screen }
 }
 
 function Get-ActiveMonitorRecords {
