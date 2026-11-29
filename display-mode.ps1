@@ -73,6 +73,7 @@ function Get-ActiveMonitorRecords {
             MonitorId = $MonitorId
             X = $Screen.Bounds.X
             Y = $Screen.Bounds.Y
+            Right = $Screen.Bounds.Right
             IsPrimary = ($Screen.DeviceName -ieq $PrimaryDeviceName)
         }
     }
@@ -339,7 +340,12 @@ function Set-TvDisplayConfiguration {
 
         Invoke-MultiMonitorTool -ToolPath $ToolPath -Arguments @("/enable", $TvMonitor.MonitorId)
         if (-not (Wait-ForMonitorState -ToolPath $ToolPath -TimeoutSeconds 15 -RequiredMonitorIds @($TvMonitor.MonitorId))) {
-            throw "Телевизор не появился среди активных дисплеев."
+            $rightmost = $InitialRecords | Sort-Object Right -Descending | Select-Object -First 1
+            Write-ModeLog "TV Mode: /enable не активировал ТВ, пробуем /EnableAtPosition."
+            Invoke-MultiMonitorTool -ToolPath $ToolPath -Arguments @("/EnableAtPosition", $TvMonitor.MonitorId, [string]$rightmost.Right, [string]$rightmost.Y)
+            if (-not (Wait-ForMonitorState -ToolPath $ToolPath -TimeoutSeconds 15 -RequiredMonitorIds @($TvMonitor.MonitorId))) {
+                throw "Телевизор не появился среди активных дисплеев после /enable и /EnableAtPosition."
+            }
         }
 
         # Телевизор уже показывает изображение. Теперь можно отключить остальные экраны.
