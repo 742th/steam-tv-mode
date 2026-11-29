@@ -49,6 +49,13 @@ try {
         Scheme = 'e22d939c-32dc-4383-8985-cf936ff97268'
         High = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'; Calls = [Collections.Generic.List[string]]::new()
         Temp = $temp; Seconds = 0; Active = @('pc1', 'pc2')
+        AudioReads = 0; AudioAppearsAfter = 0; DelayedAudioName = 'HDMI Audio'
+        AudioDevices = @(
+            [pscustomobject]@{ Name = 'HDMI Audio'; 'Device Name' = 'Samsung TV'; 'Item ID' = 'id-samsung' }
+            [pscustomobject]@{ Name = 'Configured TV'; 'Device Name' = 'Display Audio'; 'Item ID' = 'id-tv-configured' }
+            [pscustomobject]@{ Name = 'Logitech G735'; 'Device Name' = 'Logitech'; 'Item ID' = 'id-pc-configured' }
+            [pscustomobject]@{ Name = 'Realtek'; 'Device Name' = 'Realtek'; 'Item ID' = 'id-Realtek' }
+        )
     }
     New-Item -ItemType File (Join-Path $temp 'SoundVolumeView.exe') | Out-Null
     Set-Content (Join-Path $temp 'tv-display.id') $fixture.Id
@@ -96,10 +103,11 @@ try {
     $state = Join-Path $temp 'steam-tv-mode'
     $orphan = [IO.Directory]::CreateDirectory((Join-Path $state 'pending-interrupted'))
     [IO.File]::WriteAllText((Join-Path $orphan.FullName 'pc-displays.cfg'), 'partial')
+    $fixture.PendingAudioAttempts = 2
     $fixture.FailHigh = $true
     $fixture.EnableNeedsPosition = $true
     $fixture.Calls.Clear()
-    @{ MonitorId = $fixture.Id; TvAudioId = 'tv-configured'; PcAudioId = 'pc-configured' } |
+    @{ MonitorId = $fixture.Id; TvAudioId = 'id-tv-configured'; PcAudioId = 'id-pc-configured' } |
         ConvertTo-Json | Set-Content (Join-Path $temp 'mode-settings.json') -Encoding UTF8
     & $tv
     Assert-True ($fixture.Calls.Contains('/EnableAtPosition')) 'TV did not retry activation with a position'
@@ -116,6 +124,46 @@ try {
     Assert-True ($log.Contains('power plan unavailable')) 'Lost power failure detail'
     Assert-True ($log.Contains('После отключения остальных экранов')) 'Lost topology failure detail'
 
+    $fixture.AudioReads = 0
+    $fixture.AudioAppearsAfter = 2
+    $fixture.Calls.Clear()
+    @{ MonitorId = $fixture.Id; TvAudioName = 'Samsung'; PcAudioId = 'id-pc-configured' } |
+        ConvertTo-Json | Set-Content (Join-Path $temp 'mode-settings.json') -Encoding UTF8
+    & $tv
+    Assert-True ($fixture.Audio -eq 'id-samsung') 'TV did not resolve the configured name after delayed HDMI enumeration'
+    $log = Get-Content (Join-Path $state 'mode.log') -Raw
+    Assert-True ($log.Contains('HDMI Audio (id-samsung)')) 'TV audio log did not include the resolved device name and Item ID'
+    $fixture.AudioAppearsAfter = 0
+    & $pc
+
+    $fixture.AudioDevices = @($fixture.AudioDevices | Where-Object { $_.'Item ID' -ne 'id-samsung' })
+    $fixture.Calls.Clear()
+    & $tv
+    Assert-True ($LASTEXITCODE -eq 1) 'TV accepted a missing configured audio name'
+    Assert-True (-not $fixture.Calls.Contains('steam://open/bigpicture')) 'Steam opened without the configured TV audio device'
+    $log = Get-Content (Join-Path $state 'mode.log') -Raw
+    Assert-True ($log.Contains("Не удалось назначить аудиоустройство 'Samsung' за 15 секунд")) 'Missing audio timeout did not identify the configured name'
+    & $pc
+
+    $fixture.AudioDevices = @(
+        [pscustomobject]@{ Name = 'HDMI Audio'; 'Device Name' = 'Samsung TV'; 'Item ID' = 'id-samsung' }
+        [pscustomobject]@{ Name = 'Samsung SPDIF'; 'Device Name' = 'Optical Output'; 'Item ID' = 'id-samsung-2' }
+        [pscustomobject]@{ Name = 'Configured TV'; 'Device Name' = 'Display Audio'; 'Item ID' = 'id-tv-configured' }
+        [pscustomobject]@{ Name = 'Logitech G735'; 'Device Name' = 'Logitech'; 'Item ID' = 'id-pc-configured' }
+    )
+    $fixture.Calls.Clear()
+    & $tv
+    Assert-True ($LASTEXITCODE -eq 1) 'TV selected an ambiguous configured audio name'
+    $log = Get-Content (Join-Path $state 'mode.log') -Raw
+    Assert-True ($log.Contains('id-samsung') -and $log.Contains('id-samsung-2')) 'Ambiguous audio diagnostic did not list candidate IDs'
+    $fixture.AudioDevices = @(
+        [pscustomobject]@{ Name = 'HDMI Audio'; 'Device Name' = 'Samsung TV'; 'Item ID' = 'id-samsung' }
+        [pscustomobject]@{ Name = 'Configured TV'; 'Device Name' = 'Display Audio'; 'Item ID' = 'id-tv-configured' }
+        [pscustomobject]@{ Name = 'Logitech G735'; 'Device Name' = 'Logitech'; 'Item ID' = 'id-pc-configured' }
+        [pscustomobject]@{ Name = 'Realtek'; 'Device Name' = 'Realtek'; 'Item ID' = 'id-Realtek' }
+    )
+    & $pc
+
     Assert-True (-not $fixture.Calls.Contains('/external')) 'External projection used for two PC monitors'
     $fixture.SinglePc = $true
     $fixture.Active = @('pc1')
@@ -124,6 +172,16 @@ try {
     Assert-True ($fixture.Calls.Contains('/external') -and $fixture.Active.Count -eq 1 -and $fixture.Active[0] -eq $fixture.Id) 'Native TV projection failed'
     & $pc
     Assert-True (($fixture.Active -join ',') -eq 'pc1') 'Single PC monitor was not restored'
+
+    $fixture.PendingAudioAttempts = 100
+    $fixture.Calls.Clear()
+    & $tv
+    Assert-True ($LASTEXITCODE -eq 1) 'TV accepted a permanently unavailable HDMI endpoint'
+    Assert-True (-not $fixture.Calls.Contains('steam://open/bigpicture')) 'Steam opened after audio verification failed'
+    $log = Get-Content (Join-Path $state 'mode.log') -Raw
+    Assert-True ($log.Contains("DefaultRenderDevice использует 'id-pc-configured'")) 'Missing actual audio output in timeout diagnostic'
+    $fixture.PendingAudioAttempts = 0
+    & $pc
 
     # A missing audio tool must report failure while still restoring the power plan.
     & $tv
@@ -134,7 +192,7 @@ try {
     $log = Get-Content (Join-Path $temp 'steam-tv-mode/mode.log') -Raw
     Assert-True ($log.Contains('SoundVolumeView.exe')) 'Log did not identify the failed audio tool'
 
-    Write-Host 'PASS: encoding, parsing, canceled TV request, unrelated display, TV/TV/PC, power restoration, logging and partial failure'
+    Write-Host 'PASS: encoding, parsing, hotkey cancellation, display restoration, TV audio name/ID resolution, delayed and ambiguous endpoints, power restoration and partial failure'
 } finally {
     $env:LOCALAPPDATA = $oldAppData
     $env:WINDIR = $oldWinDir
