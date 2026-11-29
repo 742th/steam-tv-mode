@@ -28,6 +28,7 @@ function New-ModeRequest([string]$Mode, [string]$ExpectedListener) {
         if ($ExpectedListener -and -not (Test-Listener $ExpectedListener)) { return }
         $token = "$Mode-$([guid]::NewGuid())"
         [IO.File]::WriteAllText($RequestFile, $token)
+        if ($Mode -eq 'TV') { [IO.File]::WriteAllText($ListenerFile, $token) }
         $token
     }
 }
@@ -40,6 +41,24 @@ function Test-Listener([string]$Token) {
     Invoke-ModeLock {
         [IO.File]::Exists($ListenerFile) -and [IO.File]::ReadAllText($ListenerFile) -eq $Token
     }
+}
+
+function Start-ModeListener([string]$Token) {
+    $eventName = "Local\SteamTvModeReady-$Token"
+    $ready = [Threading.EventWaitHandle]::new($false, 'ManualReset', $eventName)
+    try {
+        $listener = Join-Path $PSScriptRoot 'hotkey-listener.ps1'
+        $process = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$listener`" $Token"
+        try {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            while (-not $ready.WaitOne(100)) {
+                if ($process.HasExited -or $timer.Elapsed.TotalSeconds -ge 15) {
+                    if (-not (Test-ModeRequest $Token)) { return }
+                    throw 'Не удалось зарегистрировать Ctrl+Alt+P. Проверь журнал и другие программы с этим сочетанием.'
+                }
+            }
+        } finally { $process.Dispose() }
+    } finally { $ready.Dispose() }
 }
 
 function Invoke-ModeNative([string]$Program, [string[]]$Arguments) {

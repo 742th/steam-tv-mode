@@ -56,6 +56,10 @@ try {
     $pc = Join-Path $temp 'pc-mode.ps1'
     $original = $fixture.Scheme
 
+    $fixture.HotkeyBusy = $true
+    & $tv
+    Assert-True ($LASTEXITCODE -eq 1 -and $fixture.Reads -eq 0) 'TV detection started without a registered return hotkey'
+    $fixture.HotkeyBusy = $false
     $fixture.CancelOnWait = $true
     & $tv
     Assert-True ($fixture.Reads -ge 1) 'TV did not query for a monitor'
