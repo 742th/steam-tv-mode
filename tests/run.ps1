@@ -16,6 +16,20 @@ try {
             Assert-True ($screen.DeviceName -and $null -ne $screen.Bounds.Right) 'The Windows PowerShell screen query lost the name or bounds'
         }
     }
+    & {
+        . (Join-Path $root 'display-mode.ps1')
+        function Get-ScreenJson {
+            '[{"DeviceName":"DISPLAY1","Primary":true},{"DeviceName":"DISPLAY2","Primary":false}]'
+        }
+        function Get-MonitorRows {
+            param($ToolPath)
+            foreach ($name in 'DISPLAY1', 'DISPLAY2') {
+                [pscustomobject]@{Name = $name; 'Monitor ID' = "id-$name"}
+            }
+        }
+        $records = @(Get-ActiveMonitorRecords -ToolPath 'fixture')
+        Assert-True (($records.MonitorId -join ',') -eq 'id-DISPLAY1,id-DISPLAY2') 'Two displays must match two distinct monitor IDs'
+    }
     New-Item -ItemType Directory $temp | Out-Null
     $env:LOCALAPPDATA = $temp
     $env:WINDIR = $temp
@@ -97,6 +111,15 @@ try {
     $log = Get-Content (Join-Path $state 'mode.log') -Raw
     Assert-True ($log.Contains('power plan unavailable')) 'Lost power failure detail'
     Assert-True ($log.Contains('После отключения остальных экранов')) 'Lost topology failure detail'
+
+    Assert-True (-not $fixture.Calls.Contains('/external')) 'External projection used for two PC monitors'
+    $fixture.SinglePc = $true
+    $fixture.Active = @('pc1')
+    $fixture.Calls.Clear()
+    & $tv
+    Assert-True ($fixture.Calls.Contains('/external') -and $fixture.Active.Count -eq 1 -and $fixture.Active[0] -eq $fixture.Id) 'Native TV projection failed'
+    & $pc
+    Assert-True (($fixture.Active -join ',') -eq 'pc1') 'Single PC monitor was not restored'
 
     # A missing audio tool must report failure while still restoring the power plan.
     & $tv

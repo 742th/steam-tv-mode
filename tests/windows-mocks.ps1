@@ -2,6 +2,9 @@
 function Get-MonitorRows {
     param($ToolPath)
     $fixture.Reads++
+    if ($fixture.SinglePc) {
+        [pscustomobject]@{ 'Monitor ID' = 'pc1'; 'Monitor Name' = 'PC'; Disconnected = 'No' }
+    }
     $id = if ($fixture.CancelOnWait) { 'other' } else { $fixture.Id }
     [pscustomobject]@{ 'Monitor ID' = $id; 'Monitor Name' = 'Samsung'; Disconnected = 'No' }
 }
@@ -52,7 +55,7 @@ function Get-Process { param($Name); return $null }
 function Invoke-ModeNative {
     param($Executable, [string[]]$Arguments)
     switch -Regex ($Executable) {
-        'DisplaySwitch' { $fixture.Calls.Add($Arguments[0]) }
+        'DisplaySwitch' { $fixture.Calls.Add($Arguments[0]); $fixture.Active = @($fixture.Id) }
         'powercfg' {
             switch ($Arguments[0]) {
                 '/getactivescheme' { "Power Scheme GUID: $($fixture.Scheme) (fixture)" }

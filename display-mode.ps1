@@ -47,7 +47,7 @@ function Get-MonitorRows {
     }
 }
 
-function Get-CurrentScreens {
+function Get-ScreenJson {
     # Screen.AllScreens может вернуть кэш предыдущей раскладки. Новый процесс
     # читает список заново после каждой команды переключения.
     $query = @'
@@ -63,7 +63,12 @@ Add-Type -AssemblyName System.Windows.Forms
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($json)) {
         throw "Не удалось получить актуальный список экранов (код $LASTEXITCODE)."
     }
-    $json | ConvertFrom-Json
+    $json
+}
+
+function Get-CurrentScreens {
+    $screens = Get-ScreenJson | ConvertFrom-Json
+    foreach ($screen in $screens) { $screen }
 }
 
 function Get-ActiveMonitorRecords {
@@ -354,6 +359,19 @@ function Set-TvDisplayConfiguration {
             $Snapshot = Get-DisplaySnapshot -StateDirectory $StateDirectory
         }
         $SnapshotReady = $true
+
+        if (@($Snapshot.ActiveMonitorIds).Count -eq 1) {
+            $connected = @(Get-MonitorRows -ToolPath $ToolPath | Where-Object { $_.Disconnected -eq 'No' } | ForEach-Object { $_.'Monitor ID' })
+            $pair = @($Snapshot.ActiveMonitorIds) + @($TvMonitor.MonitorId)
+            if ($connected.Count -eq 2 -and (Test-MonitorIdSet $pair $connected)) {
+                $switch = Join-Path $env:WINDIR 'System32\DisplaySwitch.exe'
+                $null = Invoke-ModeNative $switch @('/external')
+                if (Wait-ForMonitorState -ToolPath $ToolPath -ExpectedMonitorIds @($TvMonitor.MonitorId) -PrimaryMonitorId $TvMonitor.MonitorId) {
+                    Write-ModeLog 'TV Mode: Windows переключила изображение на выбранный телевизор.'
+                    return $true
+                }
+            }
+        }
 
         Invoke-MultiMonitorTool -ToolPath $ToolPath -Arguments @("/enable", $TvMonitor.MonitorId)
         if (-not (Wait-ForMonitorState -ToolPath $ToolPath -TimeoutSeconds 15 -RequiredMonitorIds @($TvMonitor.MonitorId))) {
