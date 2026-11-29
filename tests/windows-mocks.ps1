@@ -8,7 +8,7 @@ function Get-MonitorRows {
 function Get-ActiveMonitorRecords {
     param($ToolPath)
     foreach ($id in $fixture.Active) {
-        [pscustomobject]@{ MonitorId = $id; MonitorName = $id; IsPrimary = $id -eq $fixture.Active[0]; X = if ($id -eq 'pc2') { 1920 } else { 0 }; Y = 0 }
+        [pscustomobject]@{ MonitorId = $id; MonitorName = $id; IsPrimary = $id -eq $fixture.Active[0]; X = if ($id -eq 'pc2') { 1920 } else { 0 }; Y = 0; Right = if ($id -eq 'pc2') { 3840 } else { 1920 } }
     }
 }
 function Invoke-MultiMonitorTool {
@@ -17,7 +17,15 @@ function Invoke-MultiMonitorTool {
     switch ($Arguments[0]) {
         '/SaveConfig' { [IO.File]::WriteAllLines($Arguments[1], [string[]]$fixture.Active) }
         '/LoadConfig' { $fixture.Active = @([IO.File]::ReadAllLines($Arguments[1])) }
-        '/enable' { $fixture.Active = @($fixture.Active | Where-Object { $_ -ne $Arguments[1] }) + $Arguments[1] }
+        '/enable' {
+            if (-not $fixture.EnableNeedsPosition) {
+                $fixture.Active = @($fixture.Active | Where-Object { $_ -ne $Arguments[1] }) + $Arguments[1]
+            }
+        }
+        '/EnableAtPosition' {
+            if ($Arguments[2] -ne '3840' -or $Arguments[3] -ne '0') { throw 'TV overlaps the PC displays' }
+            $fixture.Active += $Arguments[1]
+        }
         '/disable' { if (-not $fixture.WrongTopology) { $fixture.Active = @($fixture.Active | Where-Object { $_ -notin $Arguments[1..($Arguments.Count - 1)] }) } }
         '/SetPrimary' { $fixture.Active = @($Arguments[1]) + @($fixture.Active | Where-Object { $_ -ne $Arguments[1] }) }
         default { throw "Unexpected display command: $Arguments" }

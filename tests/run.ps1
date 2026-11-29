@@ -70,10 +70,14 @@ try {
     $orphan = [IO.Directory]::CreateDirectory((Join-Path $state 'pending-interrupted'))
     [IO.File]::WriteAllText((Join-Path $orphan.FullName 'pc-displays.cfg'), 'partial')
     $fixture.FailHigh = $true
+    $fixture.EnableNeedsPosition = $true
     $fixture.Calls.Clear()
     @{ MonitorId = $fixture.Id; TvAudioId = 'tv-configured'; PcAudioId = 'pc-configured' } |
         ConvertTo-Json | Set-Content (Join-Path $temp 'mode-settings.json') -Encoding UTF8
     & $tv
+    Assert-True ($fixture.Calls.Contains('/EnableAtPosition')) 'TV did not retry activation with a position'
+    Assert-True ($fixture.Calls.IndexOf('/disable') -gt $fixture.Calls.IndexOf('/EnableAtPosition')) 'PC displays disabled before TV activation'
+    $fixture.EnableNeedsPosition = $false
     Assert-True ($fixture.Audio -eq 'id-tv-configured') 'TV ignored configured audio'
     Assert-True ($fixture.Calls.Contains('steam://open/bigpicture')) 'Power failure blocked Steam'
     Assert-True (Test-Path (Join-Path $state 'pc-displays/pc-displays.cfg')) 'Snapshot was not published'

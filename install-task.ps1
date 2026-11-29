@@ -45,7 +45,7 @@ try {
 
     $devices = @(Get-PlaybackDevices)
     if (-not $devices.Count) { throw 'SoundVolumeView не нашёл устройства воспроизведения.' }
-    function Select-AudioId([string]$Label, [string]$Id) {
+    function Select-AudioId([string]$Prompt, [string]$Id) {
         if ($Id) {
             if ($devices.'Item ID' -notcontains $Id) { throw "Нет аудиоустройства '$Id'." }
             return $Id
@@ -54,15 +54,15 @@ try {
             Write-Host ('{0}. {1} ({2}) [{3}]' -f ($i + 1), $devices[$i].Name, $devices[$i].'Device Name', $devices[$i].'Item ID')
         }
         $index = 0
-        if (-not [int]::TryParse((Read-Host "Номер устройства для $Label"), [ref]$index) -or $index -lt 1 -or $index -gt $devices.Count) {
+        if (-not [int]::TryParse((Read-Host $Prompt), [ref]$index) -or $index -lt 1 -or $index -gt $devices.Count) {
             throw 'Некорректный номер аудиоустройства.'
         }
         return $devices[$index - 1].'Item ID'
     }
     $settingsJson = [ordered]@{
         MonitorId = $display.'Monitor ID'
-        TvAudioId = Select-AudioId 'ТВ' $TvAudioId
-        PcAudioId = Select-AudioId 'ПК' $PcAudioId
+        TvAudioId = Select-AudioId 'Номер устройства для вывода звука в режиме ТВ' $TvAudioId
+        PcAudioId = Select-AudioId 'Номер устройства для вывода звука в режиме ПК' $PcAudioId
     } | ConvertTo-Json
     $scriptPath = Join-Path $PSScriptRoot 'tv-mode.ps1'
     $powershell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
