@@ -365,21 +365,20 @@ function Set-TvDisplayConfiguration {
             }
         }
 
-        # Телевизор уже показывает изображение. Теперь можно отключить остальные экраны.
-        $OtherMonitorIds = @($InitialRecords | Where-Object { $_.MonitorId -ne $TvMonitor.MonitorId } | ForEach-Object { $_.MonitorId } | Sort-Object -Unique)
+        Invoke-MultiMonitorTool -ToolPath $ToolPath -Arguments @("/SetPrimary", $TvMonitor.MonitorId)
+        $PrimaryTvRecords = Wait-ForMonitorState -ToolPath $ToolPath -TimeoutSeconds 15 -PrimaryMonitorId $TvMonitor.MonitorId
+        if (-not $PrimaryTvRecords) {
+            throw "Не удалось сделать телевизор основным дисплеем."
+        }
+
+        $OtherMonitorIds = @($PrimaryTvRecords | Where-Object { $_.MonitorId -ne $TvMonitor.MonitorId } | ForEach-Object { $_.MonitorId } | Sort-Object -Unique)
         if ($OtherMonitorIds.Count -gt 0) {
             $DisableArguments = @("/disable") + $OtherMonitorIds
             Invoke-MultiMonitorTool -ToolPath $ToolPath -Arguments $DisableArguments
         }
-        $TvOnlyRecords = Wait-ForMonitorState -ToolPath $ToolPath -TimeoutSeconds 15 -ExpectedMonitorIds @($TvMonitor.MonitorId)
+        $TvOnlyRecords = Wait-ForMonitorState -ToolPath $ToolPath -TimeoutSeconds 15 -ExpectedMonitorIds @($TvMonitor.MonitorId) -PrimaryMonitorId $TvMonitor.MonitorId
         if (-not $TvOnlyRecords) {
             throw "После отключения остальных экранов активен не только телевизор."
-        }
-
-        Invoke-MultiMonitorTool -ToolPath $ToolPath -Arguments @("/SetPrimary", $TvMonitor.MonitorId)
-        $PrimaryTvRecords = Wait-ForMonitorState -ToolPath $ToolPath -TimeoutSeconds 15 -ExpectedMonitorIds @($TvMonitor.MonitorId) -PrimaryMonitorId $TvMonitor.MonitorId
-        if (-not $PrimaryTvRecords) {
-            throw "Не удалось сделать телевизор основным дисплеем."
         }
 
         Write-Host "TV Mode: включён только телевизор '$($TvMonitor.MonitorName)'."

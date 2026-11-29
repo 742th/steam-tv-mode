@@ -26,7 +26,9 @@ function Invoke-MultiMonitorTool {
             if ($Arguments[2] -ne '3840' -or $Arguments[3] -ne '0') { throw 'TV overlaps the PC displays' }
             $fixture.Active += $Arguments[1]
         }
-        '/disable' { if (-not $fixture.WrongTopology) { $fixture.Active = @($fixture.Active | Where-Object { $_ -notin $Arguments[1..($Arguments.Count - 1)] }) } }
+        '/disable' {
+            if ($fixture.Active[0] -in $Arguments[1..($Arguments.Count - 1)]) { throw 'Attempt to disable the primary display' }
+            if (-not $fixture.WrongTopology) { $fixture.Active = @($fixture.Active | Where-Object { $_ -notin $Arguments[1..($Arguments.Count - 1)] }) } }
         '/SetPrimary' { $fixture.Active = @($Arguments[1]) + @($fixture.Active | Where-Object { $_ -ne $Arguments[1] }) }
         default { throw "Unexpected display command: $Arguments" }
     }
