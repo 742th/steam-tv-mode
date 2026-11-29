@@ -44,7 +44,8 @@ function Get-Date {
 function Start-Sleep {
     $fixture.Seconds += 2
     if ($fixture.CancelOnWait -and $fixture.Reads -eq 1) {
-        & (Join-Path $fixture.Temp 'pc-mode.ps1')
+        $token = [IO.File]::ReadAllText((Join-Path $fixture.Temp 'steam-tv-mode/listener'))
+        & (Join-Path $fixture.Temp 'pc-mode.ps1') -ExpectedListener $token
     }
 }
 function Start-Process {
@@ -77,4 +78,8 @@ function Invoke-ModeNative {
         }
         default { throw "Unexpected native tool: $Executable" }
     }
+}
+
+function Start-ModeListener([string]$Token) {
+    if ($fixture.HotkeyBusy) { throw 'hotkey unavailable' }
 }
