@@ -50,7 +50,7 @@ public static class SteamTvModeHotkeyNative
     }
     try {
         $ready = [Threading.EventWaitHandle]::OpenExisting("Local\SteamTvModeReady-$ListenerToken")
-        try { $null = $ready.Set() } finally { $ready.Dispose() }
+        $null = $ready.Set()
         $pcMode = Join-Path $PSScriptRoot 'pc-mode.ps1'
         while (Test-Listener $ListenerToken) {
             if ([SteamTvModeHotkeyNative]::WasPressed()) {
@@ -59,7 +59,10 @@ public static class SteamTvModeHotkeyNative
                 Start-Sleep -Milliseconds 100
             }
         }
-    } finally { [SteamTvModeHotkeyNative]::Release() }
+    } finally {
+        if ($ready) { $ready.Dispose() }
+        [SteamTvModeHotkeyNative]::Release()
+    }
 } catch {
     Write-ModeLog "Горячая клавиша: $_"
     exit 1

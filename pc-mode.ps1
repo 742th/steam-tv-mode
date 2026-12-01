@@ -23,7 +23,6 @@ try {
                 if (-not (Restore-PcDisplayConfiguration -ToolPath $MultiMonitorTool -StateDirectory $StateDirectory -MonitorId (Get-ConfiguredMonitorId))) {
                     throw 'Не удалось восстановить раскладку мониторов.'
                 }
-                [IO.File]::Delete($ListenerFile)
             }
             { Set-ModeAudio $PcAudioName -MatchBy $audioMatchBy }
             {
@@ -40,6 +39,7 @@ try {
             }
         }
         if ($failures.Count) { throw ($failures -join '; ') }
+        [IO.File]::Delete($ListenerFile)
         Write-ModeLog 'PC Mode: готово.'
     }
 } catch {
