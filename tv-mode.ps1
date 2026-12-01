@@ -1,9 +1,9 @@
 ﻿# При входе в Windows этот скрипт переключает картинку и звук на ТВ и открывает Steam Big Picture.
 
 # Настройки телевизора
-# В SoundVolumeView найди устройство воспроизведения ТВ и скопируй его Item ID.
-# Имя или Item ID устройства воспроизведения в SoundVolumeView.
+# В SoundVolumeView можно выбрать Item ID или ввести часть имени аудиовыхода ТВ.
 $TvAudioName = "Samsung"
+$audioMatchBy = 'Auto'
 
 # Сколько секунд ждать телевизор, если он ещё просыпается.
 $TvDetectTimeoutSeconds = 120
@@ -12,7 +12,10 @@ $TvDetectTimeoutSeconds = 120
 try {
     # Пока ищем телевизор, пользователь может отменить переход, запустив PC Mode.
     $settings = Get-ModeSettings
-    if ($settings) { $TvAudioName = $settings.TvAudioId }
+    if ($settings) {
+        if ($settings.TvAudioName) { $TvAudioName = $settings.TvAudioName; $audioMatchBy = 'Name' }
+        elseif ($settings.TvAudioId) { $TvAudioName = $settings.TvAudioId; $audioMatchBy = 'Id' }
+    }
     $request = New-ModeRequest TV
     Start-ModeListener $request
     $tv = Find-TvMonitor -ToolPath $MultiMonitorTool -TvDisplayName $TvDisplayName -MonitorId (Get-ConfiguredMonitorId) -TimeoutSeconds $TvDetectTimeoutSeconds -RequestToken $request
@@ -23,7 +26,7 @@ try {
         if (-not (Set-TvDisplayConfiguration -ToolPath $MultiMonitorTool -TvMonitor $tv -StateDirectory $StateDirectory)) {
             throw 'Не удалось включить только выбранный телевизор.'
         }
-        Set-ModeAudio $TvAudioName
+        Set-ModeAudio $TvAudioName -MatchBy $audioMatchBy
         try { Enable-TvPowerPlan } catch { Write-ModeLog "TV Mode: не удалось включить план питания: $_" }
         Start-Process 'steam://open/bigpicture'
         Write-ModeLog 'TV Mode: запрошен Steam Big Picture. Готово.'

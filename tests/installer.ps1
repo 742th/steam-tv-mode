@@ -6,13 +6,19 @@ $installer = Join-Path $folder 'install-task.ps1'
 $idFile = Join-Path $folder 'mode-settings.json'
 $tvId = 'DISPLAY\TV\01'
 $registered = [Collections.ArrayList]::new()
+$script:readAnswers = [Collections.Generic.Queue[string]]::new()
 
 function Get-MonitorRows {
     [pscustomobject]@{ Disconnected = 'No'; 'Monitor ID' = $tvId; 'Monitor Name' = 'TV' }
 }
 function Get-PlaybackDevices {
-    [pscustomobject]@{ 'Item ID' = 'tv-sound' }
-    [pscustomobject]@{ 'Item ID' = 'pc-sound' }
+    [pscustomobject]@{ Name = 'TV Sound'; 'Device Name' = 'HDMI Audio'; 'Item ID' = 'tv-sound' }
+    [pscustomobject]@{ Name = 'PC Sound'; 'Device Name' = 'Logitech'; 'Item ID' = 'pc-sound' }
+}
+function Read-Host {
+    param([string]$Prompt)
+    if ($script:readAnswers.Count -eq 0) { throw "Unexpected prompt: $Prompt" }
+    return $script:readAnswers.Dequeue()
 }
 function New-ScheduledTaskAction { param($Execute, $Argument); $PSBoundParameters }
 function New-ScheduledTaskTrigger { param([switch]$AtLogOn, $User); $PSBoundParameters }
@@ -48,8 +54,28 @@ try {
             $task.Principal.LogonType -ne 'Interactive' -or $task.Principal.UserId -ne $user -or
             -not $task.Trigger.AtLogOn -or $task.Trigger.User -ne $user -or
             $task.Action.Argument -notlike '*-File "*"' -or (Get-Content $idFile -Raw | ConvertFrom-Json).MonitorId -ne $tvId -or
+            (Get-Content $idFile -Raw | ConvertFrom-Json).TvAudioId -ne 'tv-sound' -or
             (Get-Content $idFile -Raw | ConvertFrom-Json).PcAudioId -ne 'pc-sound') {
             throw 'Invalid principal, logon trigger, action or persisted display'
+        }
+
+        & $installer -TvAudioName Samsung -PcAudioId pc-sound -TvDisplayId $tvId
+        $settings = Get-Content $idFile -Raw | ConvertFrom-Json
+        if ($settings.TvAudioName -ne 'Samsung' -or $settings.TvAudioId) {
+            throw 'TvAudioName command-line parameter was not persisted'
+        }
+
+        [void]$readAnswers.Enqueue('3')
+        [void]$readAnswers.Enqueue('Samsung')
+        & $installer -PcAudioId pc-sound -TvDisplayId $tvId
+        $settings = Get-Content $idFile -Raw | ConvertFrom-Json
+        if ($settings.TvAudioName -ne 'Samsung' -or $settings.TvAudioId) {
+            throw 'Custom TV audio name was not persisted as the sole TV selector'
+        }
+
+        & $installer -TvAudioName Samsung -TvAudioId tv-sound -PcAudioId pc-sound -TvDisplayId $tvId 2>$null
+        if ($LASTEXITCODE -ne 1 -or (Get-Content $idFile -Raw | ConvertFrom-Json).TvAudioName -ne 'Samsung') {
+            throw 'Conflicting TV audio selectors were accepted or changed the saved configuration'
         }
 
         [IO.File]::WriteAllText($idFile, 'previous')
@@ -58,7 +84,7 @@ try {
         if ($LASTEXITCODE -ne 1 -or [IO.File]::ReadAllText($idFile) -ne 'previous') {
             throw 'Registration failure did not restore the previous configuration'
         }
-        Write-Host 'PASS: limited interactive task, display selection and rollback'
+        Write-Host 'PASS: limited interactive task, ID and custom-name audio selection, and rollback'
     }
     Write-Host 'PASS: incomplete installation rejected'
 } finally {

@@ -79,7 +79,7 @@ function Get-ModeSettings {
 function Get-PlaybackDevices {
     $csv = Join-Path ([IO.Path]::GetTempPath()) ("steam-audio-" + [guid]::NewGuid() + ".csv")
     try {
-        $null = Invoke-ModeNative (Join-Path $PSScriptRoot 'SoundVolumeView.exe') @('/scomma', $csv, '/Columns', 'Type,Direction,Name,Device Name,Item ID')
+        $null = Invoke-ModeNative (Join-Path $PSScriptRoot 'SoundVolumeView.exe') @('/scomma', $csv, '/Columns', 'Type,Direction,Device State,Name,Device Name,Item ID')
         Import-Csv -LiteralPath $csv | Where-Object { $_.Type -eq 'Device' -and $_.Direction -eq 'Render' -and $_.'Item ID' }
     } finally {
         [IO.File]::Delete($csv)
@@ -93,24 +93,73 @@ function Get-ConfiguredMonitorId {
     if ([IO.File]::Exists($path)) { [IO.File]::ReadAllText($path).Trim() }
 }
 
-function Set-ModeAudio([string]$Name) {
+function Set-ModeAudio([string]$Name, [ValidateSet('Auto','Id','Name')][string]$MatchBy = 'Auto') {
     $tool = Join-Path $PSScriptRoot 'SoundVolumeView.exe'
     if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { throw "Не найден $tool" }
-    # После смены экрана HDMI-звук может появиться чуть позже изображения.
-    $deadline = (Get-Date).AddSeconds(5)
+    if ([string]::IsNullOrWhiteSpace($Name)) { throw 'Не задано аудиоустройство для режима.' }
+
+    $selector = $Name.Trim()
+    $deadline = (Get-Date).AddSeconds(15)
+    $lastFailure = $null
     do {
-        $device = Invoke-ModeNative $tool @('/GetColumnValue', $Name, 'Item ID')
-        if ($device) { break }
-        if ((Get-Date) -ge $deadline) { throw "Не найдено аудиоустройство '$Name'." }
+        $devices = @()
+        $readFailure = $null
+        try {
+            $devices = @(Get-PlaybackDevices)
+        } catch {
+            $readFailure = $_.Exception.Message
+        }
+
+        $matchingDevices = @()
+        if ($MatchBy -ne 'Name') {
+            $matchingDevices = @($devices | Where-Object { $_.'Item ID' -eq $selector })
+        }
+        if ($MatchBy -ne 'Id' -and -not $matchingDevices.Count) {
+            $matchingDevices = @($devices | Where-Object {
+                $nameMatches = -not [string]::IsNullOrWhiteSpace($_.Name) -and
+                    $_.Name.IndexOf($selector, [StringComparison]::OrdinalIgnoreCase) -ge 0
+                $deviceNameMatches = -not [string]::IsNullOrWhiteSpace($_.'Device Name') -and
+                    $_.'Device Name'.IndexOf($selector, [StringComparison]::OrdinalIgnoreCase) -ge 0
+                $_.'Device State' -eq 'Active' -and ($nameMatches -or $deviceNameMatches)
+            })
+        }
+
+        if ($matchingDevices.Count -gt 1) {
+            $candidates = ($matchingDevices | ForEach-Object { "'{0}' ({1})" -f $_.Name, $_.'Item ID' }) -join ', '
+            throw "Имя аудиоустройства '$selector' совпало с несколькими устройствами: $candidates."
+        }
+
+        if ($matchingDevices.Count -eq 1) {
+            $device = [string]$matchingDevices[0].'Item ID'
+            try {
+                $null = Invoke-ModeNative $tool @('/SetDefault', $device, 'all')
+                $lastFailure = $null
+                foreach ($role in 'DefaultRenderDevice', 'DefaultRenderDeviceMulti', 'DefaultRenderDeviceComm') {
+                    $actual = Invoke-ModeNative $tool @('/GetColumnValue', $role, 'Item ID')
+                    if ($actual -ne $device) {
+                        $lastFailure = "$role использует '$actual', ожидалось '$device'."
+                        break
+                    }
+                }
+                if (-not $lastFailure) {
+                    $deviceName = if ($matchingDevices[0].Name) { $matchingDevices[0].Name } else { $matchingDevices[0].'Device Name' }
+                    Write-ModeLog "Аудиоустройство: $deviceName ($device)"
+                    return
+                }
+            } catch {
+                $lastFailure = $_.Exception.Message
+            }
+        } else {
+            if ($readFailure) { $lastFailure = "Не удалось прочитать список SoundVolumeView: $readFailure" }
+            else { $lastFailure = "Аудиоустройство '$selector' пока не найдено в SoundVolumeView." }
+        }
+
+        if ((Get-Date) -ge $deadline) {
+            throw "Не удалось назначить аудиоустройство '$selector' за 15 секунд. $lastFailure"
+        }
+        # HDMI-аудио может появиться только после включения дисплея телевизора.
         Start-Sleep -Milliseconds 500
     } while ($true)
-    $null = Invoke-ModeNative $tool @('/SetDefault', $device, 'all')
-    foreach ($role in 'DefaultRenderDevice', 'DefaultRenderDeviceMulti', 'DefaultRenderDeviceComm') {
-        if ((Invoke-ModeNative $tool @('/GetColumnValue', $role, 'Item ID')) -ne $device) {
-            throw "Аудиоустройство '$Name' не назначено для $role."
-        }
-    }
-    Write-ModeLog "Аудиоустройство: $Name"
 }
 
 function Enable-TvPowerPlan {

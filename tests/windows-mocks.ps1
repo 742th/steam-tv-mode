@@ -8,6 +8,14 @@ function Get-MonitorRows {
     $id = if ($fixture.CancelOnWait) { 'other' } else { $fixture.Id }
     [pscustomobject]@{ 'Monitor ID' = $id; 'Monitor Name' = 'Samsung'; Disconnected = 'No' }
 }
+function Get-PlaybackDevices {
+    $fixture.AudioReads++
+    $devices = @($fixture.AudioDevices)
+    if ($fixture.AudioAppearsAfter -gt 0 -and $fixture.AudioReads -le $fixture.AudioAppearsAfter) {
+        $devices = @($devices | Where-Object { $_.Name -ne $fixture.DelayedAudioName })
+    }
+    return $devices
+}
 function Get-ActiveMonitorRecords {
     param($ToolPath)
     foreach ($id in $fixture.Active) {
@@ -69,7 +77,13 @@ function Invoke-ModeNative {
         }
         'SoundVolumeView' {
             switch ($Arguments[0]) {
-                '/SetDefault' { $fixture.Audio = $Arguments[1] }
+                '/SetDefault' {
+                    if ($fixture.PendingAudioAttempts -gt 0) {
+                        $fixture.PendingAudioAttempts--
+                        return
+                    }
+                    $fixture.Audio = $Arguments[1]
+                }
                 '/GetColumnValue' {
                     if ($Arguments[1] -like 'DefaultRenderDevice*') { $fixture.Audio } else { "id-$($Arguments[1])" }
                 }

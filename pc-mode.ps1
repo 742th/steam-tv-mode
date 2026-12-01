@@ -6,11 +6,12 @@ param([string]$ExpectedListener)
 # Выбери в SoundVolumeView колонки или наушники, на которые должен вернуться звук.
 # Имя или Item ID устройства воспроизведения в SoundVolumeView.
 $PcAudioName = "Realtek"
+$audioMatchBy = 'Auto'
 
 . (Join-Path $PSScriptRoot 'mode-common.ps1')
 try {
     $settings = Get-ModeSettings
-    if ($settings) { $PcAudioName = $settings.PcAudioId }
+    if ($settings) { $PcAudioName = $settings.PcAudioId; $audioMatchBy = 'Id' }
     $request = New-ModeRequest PC $ExpectedListener
     if (-not $request) { return }
     Invoke-ModeLock {
@@ -24,7 +25,7 @@ try {
                 }
                 [IO.File]::Delete($ListenerFile)
             }
-            { Set-ModeAudio $PcAudioName }
+            { Set-ModeAudio $PcAudioName -MatchBy $audioMatchBy }
             {
                 if (Get-Process -Name steam -ErrorAction SilentlyContinue) {
                     Start-Process 'steam://close/bigpicture'

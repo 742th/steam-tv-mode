@@ -4,6 +4,7 @@
 param(
     [ValidateNotNullOrEmpty()]
     [string]$TvDisplayId,
+    [string]$TvAudioName,
     [string]$TvAudioId,
     [string]$PcAudioId
 )
@@ -11,6 +12,10 @@ param(
 $ErrorActionPreference = 'Stop'
 
 try {
+    if ($TvAudioName -and $TvAudioId) {
+        throw 'Укажи только один параметр из -TvAudioName и -TvAudioId.'
+    }
+
     foreach ($file in 'tv-mode.ps1', 'pc-mode.ps1', 'hotkey-listener.ps1', 'mode-common.ps1', 'SoundVolumeView.exe', 'display-mode.ps1', 'MultiMonitorTool.exe') {
         if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $file) -PathType Leaf)) {
             throw "Положи $file в папку $PSScriptRoot и повтори установку."
@@ -45,6 +50,31 @@ try {
 
     $devices = @(Get-PlaybackDevices)
     if (-not $devices.Count) { throw 'SoundVolumeView не нашёл устройства воспроизведения.' }
+    function Select-TvAudio([string]$Id, [string]$Name) {
+        if ($Name) {
+            if ([string]::IsNullOrWhiteSpace($Name)) { throw 'Имя аудиоустройства ТВ не может быть пустым.' }
+            return [pscustomobject]@{ Id = $null; Name = $Name.Trim() }
+        }
+        if ($Id) {
+            if ($devices.'Item ID' -notcontains $Id) { throw "Нет аудиоустройства '$Id'." }
+            return [pscustomobject]@{ Id = $Id; Name = $null }
+        }
+        for ($i = 0; $i -lt $devices.Count; $i++) {
+            Write-Host ('{0}. {1} ({2}) [{3}]' -f ($i + 1), $devices[$i].Name, $devices[$i].'Device Name', $devices[$i].'Item ID')
+        }
+        $otherIndex = $devices.Count + 1
+        Write-Host ('{0}. Другое — ввести часть имени, например Samsung' -f $otherIndex)
+        $index = 0
+        if (-not [int]::TryParse((Read-Host 'Номер устройства для вывода звука в режиме ТВ'), [ref]$index) -or $index -lt 1 -or $index -gt $otherIndex) {
+            throw 'Некорректный номер аудиоустройства.'
+        }
+        if ($index -eq $otherIndex) {
+            $name = (Read-Host 'Введи часть имени аудиоустройства ТВ')
+            if ([string]::IsNullOrWhiteSpace($name)) { throw 'Имя аудиоустройства ТВ не может быть пустым.' }
+            return [pscustomobject]@{ Id = $null; Name = $name.Trim() }
+        }
+        return [pscustomobject]@{ Id = $devices[$index - 1].'Item ID'; Name = $null }
+    }
     function Select-AudioId([string]$Prompt, [string]$Id) {
         if ($Id) {
             if ($devices.'Item ID' -notcontains $Id) { throw "Нет аудиоустройства '$Id'." }
@@ -59,11 +89,12 @@ try {
         }
         return $devices[$index - 1].'Item ID'
     }
-    $settingsJson = [ordered]@{
-        MonitorId = $display.'Monitor ID'
-        TvAudioId = Select-AudioId 'Номер устройства для вывода звука в режиме ТВ' $TvAudioId
-        PcAudioId = Select-AudioId 'Номер устройства для вывода звука в режиме ПК' $PcAudioId
-    } | ConvertTo-Json
+    $tvAudio = Select-TvAudio $TvAudioId $TvAudioName
+    $settings = [ordered]@{ MonitorId = $display.'Monitor ID' }
+    if ($tvAudio.Id) { $settings['TvAudioId'] = $tvAudio.Id }
+    else { $settings['TvAudioName'] = $tvAudio.Name }
+    $settings['PcAudioId'] = Select-AudioId 'Номер устройства для вывода звука в режиме ПК' $PcAudioId
+    $settingsJson = $settings | ConvertTo-Json
     $scriptPath = Join-Path $PSScriptRoot 'tv-mode.ps1'
     $powershell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $action = New-ScheduledTaskAction -Execute $powershell `
