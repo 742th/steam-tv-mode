@@ -14,6 +14,12 @@ function Get-PlaybackDevices {
     if ($fixture.AudioAppearsAfter -gt 0 -and $fixture.AudioReads -le $fixture.AudioAppearsAfter) {
         $devices = @($devices | Where-Object { $_.Name -ne $fixture.DelayedAudioName })
     }
+    foreach ($row in $devices) {
+        foreach ($role in 'Default', 'Default Multimedia', 'Default Communications') {
+            $value = if ($row.'Item ID' -eq $fixture.Audio) { 'Render' } else { '' }
+            $row | Add-Member -NotePropertyName $role -NotePropertyValue $value -Force
+        }
+    }
     return $devices
 }
 function Get-ActiveMonitorRecords {
@@ -84,9 +90,6 @@ function Invoke-ModeNative {
                     }
                     $fixture.Audio = $Arguments[1]
                 }
-                '/GetColumnValue' {
-                    if ($Arguments[1] -like 'DefaultRenderDevice*') { $fixture.Audio } else { "id-$($Arguments[1])" }
-                }
                 default { throw "Unexpected audio command: $Arguments" }
             }
         }
@@ -94,6 +97,11 @@ function Invoke-ModeNative {
     }
 }
 
+function Test-ReadyListener {
+    $fixture.LiveListener -and (Test-Listener $fixture.LiveListener)
+}
+
 function Start-ModeListener([string]$Token) {
     if ($fixture.HotkeyBusy) { throw 'hotkey unavailable' }
+    $fixture.LiveListener = $Token
 }

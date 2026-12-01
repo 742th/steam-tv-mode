@@ -28,7 +28,9 @@ function New-ModeRequest([string]$Mode, [string]$ExpectedListener) {
         if ($ExpectedListener -and -not (Test-Listener $ExpectedListener)) { return }
         $token = "$Mode-$([guid]::NewGuid())"
         [IO.File]::WriteAllText($RequestFile, $token)
-        if ($Mode -eq 'TV') { [IO.File]::WriteAllText($ListenerFile, $token) }
+        if ($Mode -eq 'TV' -and -not (Test-ReadyListener)) {
+            [IO.File]::WriteAllText($ListenerFile, $token)
+        }
         $token
     }
 }
@@ -41,6 +43,15 @@ function Test-Listener([string]$Token) {
     Invoke-ModeLock {
         [IO.File]::Exists($ListenerFile) -and [IO.File]::ReadAllText($ListenerFile) -eq $Token
     }
+}
+
+function Test-ReadyListener {
+    if (-not [IO.File]::Exists($ListenerFile)) { return $false }
+    $token = [IO.File]::ReadAllText($ListenerFile)
+    try {
+        $ready = [Threading.EventWaitHandle]::OpenExisting("Local\SteamTvModeReady-$token")
+    } catch [Threading.WaitHandleCannotBeOpenedException] { return $false }
+    try { return $ready.WaitOne(0) } finally { $ready.Dispose() }
 }
 
 function Start-ModeListener([string]$Token) {
@@ -61,12 +72,6 @@ function Start-ModeListener([string]$Token) {
     } finally { $ready.Dispose() }
 }
 
-function Invoke-ModeNative([string]$Program, [string[]]$Arguments) {
-    $output = & $Program @Arguments | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "$Program $Arguments (exit $LASTEXITCODE): $output" }
-    $output.Trim()
-}
-
 . (Join-Path $PSScriptRoot 'display-mode.ps1')
 $MultiMonitorTool = Join-Path $PSScriptRoot 'MultiMonitorTool.exe'
 $SettingsPath = Join-Path $PSScriptRoot 'mode-settings.json'
@@ -79,7 +84,7 @@ function Get-ModeSettings {
 function Get-PlaybackDevices {
     $csv = Join-Path ([IO.Path]::GetTempPath()) ("steam-audio-" + [guid]::NewGuid() + ".csv")
     try {
-        $null = Invoke-ModeNative (Join-Path $PSScriptRoot 'SoundVolumeView.exe') @('/scomma', $csv, '/Columns', 'Type,Direction,Device State,Name,Device Name,Item ID')
+        $null = Invoke-ModeNative (Join-Path $PSScriptRoot 'SoundVolumeView.exe') @('/scomma', $csv, '/Columns', 'Type,Direction,Device State,Name,Device Name,Item ID,Default,Default Multimedia,Default Communications')
         Import-Csv -LiteralPath $csv | Where-Object { $_.Type -eq 'Device' -and $_.Direction -eq 'Render' -and $_.'Item ID' }
     } finally {
         [IO.File]::Delete($csv)
@@ -134,8 +139,9 @@ function Set-ModeAudio([string]$Name, [ValidateSet('Auto','Id','Name')][string]$
             try {
                 $null = Invoke-ModeNative $tool @('/SetDefault', $device, 'all')
                 $lastFailure = $null
-                foreach ($role in 'DefaultRenderDevice', 'DefaultRenderDeviceMulti', 'DefaultRenderDeviceComm') {
-                    $actual = Invoke-ModeNative $tool @('/GetColumnValue', $role, 'Item ID')
+                $after = @(Get-PlaybackDevices)
+                foreach ($role in 'Default', 'Default Multimedia', 'Default Communications') {
+                    $actual = @($after | Where-Object { $_.$role -eq 'Render' } | ForEach-Object { $_.'Item ID' }) -join ', '
                     if ($actual -ne $device) {
                         $lastFailure = "$role использует '$actual', ожидалось '$device'."
                         break

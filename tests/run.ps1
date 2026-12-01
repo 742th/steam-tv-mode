@@ -9,6 +9,11 @@ function Assert-True ($condition, $message) {
 try {
     if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
         . (Join-Path $root 'display-mode.ps1')
+        $timedOut = $false
+        try {
+            Invoke-ModeNative powershell.exe @('-NoProfile', '-Command', 'Start-Sleep -Seconds 30') -TimeoutMilliseconds 300
+        } catch [TimeoutException] { $timedOut = $true }
+        Assert-True $timedOut 'Hung native process did not time out'
         $screens = @(Get-CurrentScreens)
         Assert-True ($screens.Count -gt 0) 'The Windows PowerShell screen query returned no displays'
         Assert-True (@($screens | Where-Object Primary).Count -eq 1) 'The Windows PowerShell screen query did not identify a primary display'
@@ -81,11 +86,16 @@ try {
     Assert-True ($fixture.Calls.Contains('steam://open/bigpicture')) 'TV did not open Big Picture'
     $listenerFile = Join-Path $temp 'steam-tv-mode/listener'
     $firstListener = [IO.File]::ReadAllText($listenerFile)
-    & $tv
     $fixture.Calls.Clear()
-    & $pc -ExpectedListener $firstListener
+    $fixture.HotkeyBusy = $true
+    & $tv
+    Assert-True ($fixture.Calls.Contains('steam://open/bigpicture') -and -not $fixture.Calls.Contains('/enable')) 'Repeated TV relaunch disturbed the active display or listener'
+    Assert-True ([IO.File]::ReadAllText($listenerFile) -eq $firstListener) 'Working listener was replaced'
+    $fixture.HotkeyBusy = $false
+    $fixture.Calls.Clear()
+    & $pc -ExpectedListener 'obsolete-token'
     Assert-True ($fixture.Calls.Count -eq 0 -and $fixture.Scheme -eq $fixture.High) 'An obsolete listener canceled a newer TV session'
-    & $pc
+    & $pc -ExpectedListener $firstListener
     Assert-True ($fixture.Scheme -eq $original) 'Repeated TV activation overwrote the previous power scheme'
     Assert-True (($fixture.Active -join ',') -eq 'pc1,pc2' -and $fixture.Calls.Contains('/LoadConfig')) 'PC did not restore both displays'
     # An unintended output topology must switch straight back to PC before touching audio or Steam.
@@ -177,7 +187,7 @@ try {
     $fixture.Active = @('pc1')
     $fixture.Calls.Clear()
     & $tv
-    Assert-True ($fixture.Calls.Contains('/external') -and $fixture.Active.Count -eq 1 -and $fixture.Active[0] -eq $fixture.Id) 'Native TV projection failed'
+    Assert-True ($fixture.Calls.Contains('/enable') -and -not $fixture.Calls.Contains('/external') -and $fixture.Active.Count -eq 1 -and $fixture.Active[0] -eq $fixture.Id) 'Native TV projection failed'
     & $pc
     Assert-True (($fixture.Active -join ',') -eq 'pc1') 'Single PC monitor was not restored'
 
@@ -187,7 +197,7 @@ try {
     Assert-True ($LASTEXITCODE -eq 1) 'TV accepted a permanently unavailable HDMI endpoint'
     Assert-True (-not $fixture.Calls.Contains('steam://open/bigpicture')) 'Steam opened after audio verification failed'
     $log = Get-Content (Join-Path $state 'mode.log') -Raw
-    Assert-True ($log.Contains("DefaultRenderDevice использует 'id-pc-configured'")) 'Missing actual audio output in timeout diagnostic'
+    Assert-True ($log.Contains("Default использует 'id-pc-configured'")) 'Missing actual audio output in timeout diagnostic'
     $fixture.PendingAudioAttempts = 0
     & $pc
 
@@ -199,6 +209,11 @@ try {
     Assert-True ($fixture.Scheme -eq $original) 'PC abandoned power restoration after an audio failure'
     $log = Get-Content (Join-Path $temp 'steam-tv-mode/mode.log') -Raw
     Assert-True ($log.Contains('SoundVolumeView.exe')) 'Log did not identify the failed audio tool'
+
+    Assert-True (Test-Path $listenerFile) 'Partial PC recovery disabled the return hotkey'
+    New-Item -ItemType File (Join-Path $temp 'SoundVolumeView.exe') | Out-Null
+    & $pc -ExpectedListener ([IO.File]::ReadAllText($listenerFile))
+    Assert-True ($fixture.Audio -eq 'id-pc-configured' -and -not (Test-Path $listenerFile)) 'Hotkey retry did not complete PC recovery'
 
     Write-Host 'PASS: encoding, parsing, hotkey cancellation, display restoration, TV audio name/ID resolution, delayed and ambiguous endpoints, power restoration and partial failure'
 } finally {

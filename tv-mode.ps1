@@ -17,7 +17,7 @@ try {
         elseif ($settings.TvAudioId) { $TvAudioName = $settings.TvAudioId; $audioMatchBy = 'Id' }
     }
     $request = New-ModeRequest TV
-    Start-ModeListener $request
+    if (Test-Listener $request) { Start-ModeListener $request }
     $tv = Find-TvMonitor -ToolPath $MultiMonitorTool -TvDisplayName $TvDisplayName -MonitorId (Get-ConfiguredMonitorId) -TimeoutSeconds $TvDetectTimeoutSeconds -RequestToken $request
     if (-not $tv) { return }
 
@@ -33,7 +33,7 @@ try {
     }
 } catch {
     Invoke-ModeLock {
-        if ($request -and (Test-Listener $request) -and
+        if ($request -and (Test-ModeRequest $request) -and
             -not ((Test-Path (Join-Path $StateDirectory 'pc-displays')) -or (Test-Path (Join-Path $StateDirectory 'pc-displays.cfg')))) {
             [IO.File]::Delete($ListenerFile)
         }

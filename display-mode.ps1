@@ -1,6 +1,35 @@
 ﻿# Уникальная часть Monitor Name телевизора в MultiMonitorTool.
 $TvDisplayName = "Samsung"
 
+function Invoke-ModeNative([string]$Program, [string[]]$Arguments, [int]$TimeoutMilliseconds = 15000) {
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = $Program
+    # Windows PowerShell 5.1 has no ProcessStartInfo.ArgumentList.
+    $quoted = foreach ($arg in $Arguments) {
+        '"' + (($arg -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+    }
+    $info.Arguments = $quoted -join ' '
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::Start($info)
+    try {
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit($TimeoutMilliseconds)) {
+            if (-not $process.HasExited) { $process.Kill() }
+            $null = $process.WaitForExit(2000)
+            throw [TimeoutException]::new("$Program $($Arguments[0]): превышено время ожидания.")
+        }
+        if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout, $stderr), 2000)) {
+            throw [TimeoutException]::new("$Program не закрыл поток вывода.")
+        }
+        if ($process.ExitCode -ne 0) { throw "$Program $($Arguments[0]) (exit $($process.ExitCode)): $($stderr.Result) $($stdout.Result)" }
+        $stdout.Result.Trim()
+    } finally { $process.Dispose() }
+}
+
 function Invoke-MultiMonitorTool {
     param(
         [Parameter(Mandatory = $true)][string]$ToolPath,
@@ -11,10 +40,7 @@ function Invoke-MultiMonitorTool {
         throw "MultiMonitorTool не найден: $ToolPath"
     }
 
-    & $ToolPath @Arguments | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        throw "MultiMonitorTool завершился с кодом $LASTEXITCODE."
-    }
+    $null = Invoke-ModeNative $ToolPath $Arguments
 }
 
 function Get-MonitorRows {
@@ -59,9 +85,9 @@ Add-Type -AssemblyName System.Windows.Forms
 '@
     $command = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($query))
     $powershell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $json = & $powershell -NoProfile -NonInteractive -EncodedCommand $command | Out-String
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($json)) {
-        throw "Не удалось получить актуальный список экранов (код $LASTEXITCODE)."
+    $json = Invoke-ModeNative $powershell @('-NoProfile', '-NonInteractive', '-EncodedCommand', $command)
+    if ([string]::IsNullOrWhiteSpace($json)) {
+        throw "Не удалось получить актуальный список экранов."
     }
     $json
 }
@@ -360,17 +386,8 @@ function Set-TvDisplayConfiguration {
         }
         $SnapshotReady = $true
 
-        if (@($Snapshot.ActiveMonitorIds).Count -eq 1) {
-            $connected = @(Get-MonitorRows -ToolPath $ToolPath | Where-Object { $_.Disconnected -eq 'No' } | ForEach-Object { $_.'Monitor ID' })
-            $pair = @($Snapshot.ActiveMonitorIds) + @($TvMonitor.MonitorId)
-            if ($connected.Count -eq 2 -and (Test-MonitorIdSet $pair $connected)) {
-                $switch = Join-Path $env:WINDIR 'System32\DisplaySwitch.exe'
-                $null = Invoke-ModeNative $switch @('/external')
-                if (Wait-ForMonitorState -ToolPath $ToolPath -ExpectedMonitorIds @($TvMonitor.MonitorId) -PrimaryMonitorId $TvMonitor.MonitorId) {
-                    Write-ModeLog 'TV Mode: Windows переключила изображение на выбранный телевизор.'
-                    return $true
-                }
-            }
+        if ($InitialRecords.Count -eq 1 -and $InitialRecords[0].MonitorId -eq $TvMonitor.MonitorId -and $InitialRecords[0].IsPrimary) {
+            return $true
         }
 
         Invoke-MultiMonitorTool -ToolPath $ToolPath -Arguments @("/enable", $TvMonitor.MonitorId)
