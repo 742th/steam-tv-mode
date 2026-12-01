@@ -51,10 +51,10 @@ try {
         Temp = $temp; Seconds = 0; Active = @('pc1', 'pc2')
         AudioReads = 0; AudioAppearsAfter = 0; DelayedAudioName = 'HDMI Audio'
         AudioDevices = @(
-            [pscustomobject]@{ Name = 'HDMI Audio'; 'Device Name' = 'Samsung TV'; 'Item ID' = 'id-samsung' }
-            [pscustomobject]@{ Name = 'Configured TV'; 'Device Name' = 'Display Audio'; 'Item ID' = 'id-tv-configured' }
-            [pscustomobject]@{ Name = 'Logitech G735'; 'Device Name' = 'Logitech'; 'Item ID' = 'id-pc-configured' }
-            [pscustomobject]@{ Name = 'Realtek'; 'Device Name' = 'Realtek'; 'Item ID' = 'id-Realtek' }
+            [pscustomobject]@{ Name = 'HDMI Audio'; 'Device State' = 'Active'; 'Device Name' = 'Samsung TV'; 'Item ID' = 'id-samsung' }
+            [pscustomobject]@{ Name = 'Configured TV'; 'Device State' = 'Active'; 'Device Name' = 'Display Audio'; 'Item ID' = 'id-tv-configured' }
+            [pscustomobject]@{ Name = 'Logitech G735'; 'Device State' = 'Active'; 'Device Name' = 'Logitech'; 'Item ID' = 'id-pc-configured' }
+            [pscustomobject]@{ Name = 'Realtek'; 'Device State' = 'Active'; 'Device Name' = 'Realtek'; 'Item ID' = 'id-Realtek' }
         )
     }
     New-Item -ItemType File (Join-Path $temp 'SoundVolumeView.exe') | Out-Null
@@ -125,6 +125,7 @@ try {
     Assert-True ($log.Contains('После отключения остальных экранов')) 'Lost topology failure detail'
 
     $fixture.AudioReads = 0
+    $fixture.AudioDevices += [pscustomobject]@{ Name = 'Samsung'; 'Device State' = 'Unplugged'; 'Device Name' = 'Old HDMI'; 'Item ID' = 'old-port' }
     $fixture.AudioAppearsAfter = 2
     $fixture.Calls.Clear()
     @{ MonitorId = $fixture.Id; TvAudioName = 'Samsung'; PcAudioId = 'id-pc-configured' } |
@@ -136,6 +137,13 @@ try {
     $fixture.AudioAppearsAfter = 0
     & $pc
 
+    @{ MonitorId = $fixture.Id; TvAudioId = 'Samsung'; PcAudioId = 'id-pc-configured' } |
+        ConvertTo-Json | Set-Content (Join-Path $temp 'mode-settings.json') -Encoding UTF8
+    & $tv
+    Assert-True ($LASTEXITCODE -eq 1 -and $fixture.Audio -eq 'id-pc-configured') 'Missing Item ID matched an endpoint name'
+    & $pc
+    @{ MonitorId = $fixture.Id; TvAudioName = 'Samsung'; PcAudioId = 'id-pc-configured' } |
+        ConvertTo-Json | Set-Content (Join-Path $temp 'mode-settings.json') -Encoding UTF8
     $fixture.AudioDevices = @($fixture.AudioDevices | Where-Object { $_.'Item ID' -ne 'id-samsung' })
     $fixture.Calls.Clear()
     & $tv
@@ -146,10 +154,10 @@ try {
     & $pc
 
     $fixture.AudioDevices = @(
-        [pscustomobject]@{ Name = 'HDMI Audio'; 'Device Name' = 'Samsung TV'; 'Item ID' = 'id-samsung' }
-        [pscustomobject]@{ Name = 'Samsung SPDIF'; 'Device Name' = 'Optical Output'; 'Item ID' = 'id-samsung-2' }
-        [pscustomobject]@{ Name = 'Configured TV'; 'Device Name' = 'Display Audio'; 'Item ID' = 'id-tv-configured' }
-        [pscustomobject]@{ Name = 'Logitech G735'; 'Device Name' = 'Logitech'; 'Item ID' = 'id-pc-configured' }
+        [pscustomobject]@{ Name = 'HDMI Audio'; 'Device State' = 'Active'; 'Device Name' = 'Samsung TV'; 'Item ID' = 'id-samsung' }
+        [pscustomobject]@{ Name = 'Samsung SPDIF'; 'Device State' = 'Active'; 'Device Name' = 'Optical Output'; 'Item ID' = 'id-samsung-2' }
+        [pscustomobject]@{ Name = 'Configured TV'; 'Device State' = 'Active'; 'Device Name' = 'Display Audio'; 'Item ID' = 'id-tv-configured' }
+        [pscustomobject]@{ Name = 'Logitech G735'; 'Device State' = 'Active'; 'Device Name' = 'Logitech'; 'Item ID' = 'id-pc-configured' }
     )
     $fixture.Calls.Clear()
     & $tv
@@ -157,10 +165,10 @@ try {
     $log = Get-Content (Join-Path $state 'mode.log') -Raw
     Assert-True ($log.Contains('id-samsung') -and $log.Contains('id-samsung-2')) 'Ambiguous audio diagnostic did not list candidate IDs'
     $fixture.AudioDevices = @(
-        [pscustomobject]@{ Name = 'HDMI Audio'; 'Device Name' = 'Samsung TV'; 'Item ID' = 'id-samsung' }
-        [pscustomobject]@{ Name = 'Configured TV'; 'Device Name' = 'Display Audio'; 'Item ID' = 'id-tv-configured' }
-        [pscustomobject]@{ Name = 'Logitech G735'; 'Device Name' = 'Logitech'; 'Item ID' = 'id-pc-configured' }
-        [pscustomobject]@{ Name = 'Realtek'; 'Device Name' = 'Realtek'; 'Item ID' = 'id-Realtek' }
+        [pscustomobject]@{ Name = 'HDMI Audio'; 'Device State' = 'Active'; 'Device Name' = 'Samsung TV'; 'Item ID' = 'id-samsung' }
+        [pscustomobject]@{ Name = 'Configured TV'; 'Device State' = 'Active'; 'Device Name' = 'Display Audio'; 'Item ID' = 'id-tv-configured' }
+        [pscustomobject]@{ Name = 'Logitech G735'; 'Device State' = 'Active'; 'Device Name' = 'Logitech'; 'Item ID' = 'id-pc-configured' }
+        [pscustomobject]@{ Name = 'Realtek'; 'Device State' = 'Active'; 'Device Name' = 'Realtek'; 'Item ID' = 'id-Realtek' }
     )
     & $pc
 

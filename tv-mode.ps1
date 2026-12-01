@@ -3,6 +3,7 @@
 # Настройки телевизора
 # В SoundVolumeView можно выбрать Item ID или ввести часть имени аудиовыхода ТВ.
 $TvAudioName = "Samsung"
+$audioMatchBy = 'Auto'
 
 # Сколько секунд ждать телевизор, если он ещё просыпается.
 $TvDetectTimeoutSeconds = 120
@@ -12,8 +13,8 @@ try {
     # Пока ищем телевизор, пользователь может отменить переход, запустив PC Mode.
     $settings = Get-ModeSettings
     if ($settings) {
-        if ($settings.TvAudioName) { $TvAudioName = $settings.TvAudioName }
-        elseif ($settings.TvAudioId) { $TvAudioName = $settings.TvAudioId }
+        if ($settings.TvAudioName) { $TvAudioName = $settings.TvAudioName; $audioMatchBy = 'Name' }
+        elseif ($settings.TvAudioId) { $TvAudioName = $settings.TvAudioId; $audioMatchBy = 'Id' }
     }
     $request = New-ModeRequest TV
     Start-ModeListener $request
@@ -25,7 +26,7 @@ try {
         if (-not (Set-TvDisplayConfiguration -ToolPath $MultiMonitorTool -TvMonitor $tv -StateDirectory $StateDirectory)) {
             throw 'Не удалось включить только выбранный телевизор.'
         }
-        Set-ModeAudio $TvAudioName
+        Set-ModeAudio $TvAudioName -MatchBy $audioMatchBy
         try { Enable-TvPowerPlan } catch { Write-ModeLog "TV Mode: не удалось включить план питания: $_" }
         Start-Process 'steam://open/bigpicture'
         Write-ModeLog 'TV Mode: запрошен Steam Big Picture. Готово.'

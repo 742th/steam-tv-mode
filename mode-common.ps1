@@ -79,7 +79,7 @@ function Get-ModeSettings {
 function Get-PlaybackDevices {
     $csv = Join-Path ([IO.Path]::GetTempPath()) ("steam-audio-" + [guid]::NewGuid() + ".csv")
     try {
-        $null = Invoke-ModeNative (Join-Path $PSScriptRoot 'SoundVolumeView.exe') @('/scomma', $csv, '/Columns', 'Type,Direction,Name,Device Name,Item ID')
+        $null = Invoke-ModeNative (Join-Path $PSScriptRoot 'SoundVolumeView.exe') @('/scomma', $csv, '/Columns', 'Type,Direction,Device State,Name,Device Name,Item ID')
         Import-Csv -LiteralPath $csv | Where-Object { $_.Type -eq 'Device' -and $_.Direction -eq 'Render' -and $_.'Item ID' }
     } finally {
         [IO.File]::Delete($csv)
@@ -93,7 +93,7 @@ function Get-ConfiguredMonitorId {
     if ([IO.File]::Exists($path)) { [IO.File]::ReadAllText($path).Trim() }
 }
 
-function Set-ModeAudio([string]$Name) {
+function Set-ModeAudio([string]$Name, [ValidateSet('Auto','Id','Name')][string]$MatchBy = 'Auto') {
     $tool = Join-Path $PSScriptRoot 'SoundVolumeView.exe'
     if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { throw "Не найден $tool" }
     if ([string]::IsNullOrWhiteSpace($Name)) { throw 'Не задано аудиоустройство для режима.' }
@@ -110,14 +110,17 @@ function Set-ModeAudio([string]$Name) {
             $readFailure = $_.Exception.Message
         }
 
-        $matchingDevices = @($devices | Where-Object { $_.'Item ID' -eq $selector })
-        if (-not $matchingDevices.Count) {
+        $matchingDevices = @()
+        if ($MatchBy -ne 'Name') {
+            $matchingDevices = @($devices | Where-Object { $_.'Item ID' -eq $selector })
+        }
+        if ($MatchBy -ne 'Id' -and -not $matchingDevices.Count) {
             $matchingDevices = @($devices | Where-Object {
                 $nameMatches = -not [string]::IsNullOrWhiteSpace($_.Name) -and
                     $_.Name.IndexOf($selector, [StringComparison]::OrdinalIgnoreCase) -ge 0
                 $deviceNameMatches = -not [string]::IsNullOrWhiteSpace($_.'Device Name') -and
                     $_.'Device Name'.IndexOf($selector, [StringComparison]::OrdinalIgnoreCase) -ge 0
-                $nameMatches -or $deviceNameMatches
+                $_.'Device State' -eq 'Active' -and ($nameMatches -or $deviceNameMatches)
             })
         }
 
