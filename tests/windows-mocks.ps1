@@ -24,6 +24,10 @@ function Get-PlaybackDevices {
 }
 function Get-ActiveMonitorRecords {
     param($ToolPath)
+    if ($null -ne $fixture.PendingTvAt -and $fixture.Seconds -ge $fixture.PendingTvAt) {
+        $fixture.Active += $fixture.Id
+        $fixture.PendingTvAt = $null
+    }
     foreach ($id in $fixture.Active) {
         [pscustomobject]@{ MonitorId = $id; MonitorName = $id; IsPrimary = $id -eq $fixture.Active[0]; X = if ($id -eq 'pc2') { 1920 } else { 0 }; Y = 0; Right = if ($id -eq 'pc2') { 3840 } else { 1920 } }
     }
@@ -35,11 +39,16 @@ function Invoke-MultiMonitorTool {
         '/SaveConfig' { [IO.File]::WriteAllLines($Arguments[1], [string[]]$fixture.Active) }
         '/LoadConfig' { $fixture.Active = @([IO.File]::ReadAllLines($Arguments[1])) }
         '/enable' {
-            if (-not $fixture.EnableNeedsPosition) {
+            $fixture.EnableRequestedAt = $fixture.Seconds
+            if ($fixture.DriverDelay) {
+                $fixture.PendingTvAt = $fixture.Seconds + $fixture.DriverDelay
+            } elseif (-not $fixture.EnableNeedsPosition) {
                 $fixture.Active = @($fixture.Active | Where-Object { $_ -ne $Arguments[1] }) + $Arguments[1]
             }
         }
         '/EnableAtPosition' {
+            $fixture.PositionRequestedAt = $fixture.Seconds
+            if ($null -ne $fixture.PendingTvAt) { throw 'Activation already pending' }
             if ($Arguments[2] -ne '3840' -or $Arguments[3] -ne '0') { throw 'TV overlaps the PC displays' }
             $fixture.Active += $Arguments[1]
         }
@@ -56,7 +65,8 @@ function Get-Date {
     if ($Format) { $now.ToString($Format) } else { $now }
 }
 function Start-Sleep {
-    $fixture.Seconds += 2
+    param([int]$Seconds, [int]$Milliseconds)
+    $fixture.Seconds += $Seconds + $Milliseconds / 1000
     if ($fixture.CancelOnWait -and $fixture.Reads -eq 1) {
         $token = [IO.File]::ReadAllText((Join-Path $fixture.Temp 'steam-tv-mode/listener'))
         & (Join-Path $fixture.Temp 'pc-mode.ps1') -ExpectedListener $token

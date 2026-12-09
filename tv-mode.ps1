@@ -11,6 +11,7 @@ $TvDetectTimeoutSeconds = 120
 . (Join-Path $PSScriptRoot 'mode-common.ps1')
 try {
     # Пока ищем телевизор, пользователь может отменить переход, запустив PC Mode.
+    Write-ModeLog 'TV Mode: скрипт запущен.'
     $settings = Get-ModeSettings
     if ($settings) {
         if ($settings.TvAudioName) { $TvAudioName = $settings.TvAudioName; $audioMatchBy = 'Name' }
@@ -18,14 +19,17 @@ try {
     }
     $request = New-ModeRequest TV
     if (Test-Listener $request) { Start-ModeListener $request }
+    Write-ModeLog 'TV Mode: начинаем поиск телевизора.'
     $tv = Find-TvMonitor -ToolPath $MultiMonitorTool -TvDisplayName $TvDisplayName -MonitorId (Get-ConfiguredMonitorId) -TimeoutSeconds $TvDetectTimeoutSeconds -RequestToken $request
     if (-not $tv) { return }
+    Write-ModeLog "TV Mode: найден телевизор '$($tv.MonitorName)'."
 
     Invoke-ModeLock {
         if (-not (Test-ModeRequest $request)) { return }
         if (-not (Set-TvDisplayConfiguration -ToolPath $MultiMonitorTool -TvMonitor $tv -StateDirectory $StateDirectory)) {
             throw 'Не удалось включить только выбранный телевизор.'
         }
+        Write-ModeLog 'TV Mode: Windows подтвердила переключение дисплеев.'
         Set-ModeAudio $TvAudioName -MatchBy $audioMatchBy
         try { Enable-TvPowerPlan } catch { Write-ModeLog "TV Mode: не удалось включить план питания: $_" }
         Start-Process 'steam://open/bigpicture'

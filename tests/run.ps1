@@ -83,6 +83,7 @@ try {
     $fixture.Calls.Clear()
     & $tv
     Assert-True ($fixture.Scheme -eq $fixture.High -and $fixture.Calls.Contains('/enable')) 'TV did not activate display and power'
+    Assert-True (-not $fixture.Calls.Contains('/EnableAtPosition')) 'Responsive TV received a redundant activation request'
     Assert-True ($fixture.Calls.Contains('steam://open/bigpicture')) 'TV did not open Big Picture'
     $listenerFile = Join-Path $temp 'steam-tv-mode/listener'
     $firstListener = [IO.File]::ReadAllText($listenerFile)
@@ -121,6 +122,7 @@ try {
         ConvertTo-Json | Set-Content (Join-Path $temp 'mode-settings.json') -Encoding UTF8
     & $tv
     Assert-True ($fixture.Calls.Contains('/EnableAtPosition')) 'TV did not retry activation with a position'
+    Assert-True (($fixture.PositionRequestedAt - $fixture.EnableRequestedAt) -le 3) 'TV waited too long before retrying with a position'
     Assert-True ($fixture.Calls.IndexOf('/disable') -gt $fixture.Calls.IndexOf('/EnableAtPosition')) 'PC displays disabled before TV activation'
     $fixture.EnableNeedsPosition = $false
     Assert-True ($fixture.Audio -eq 'id-tv-configured') 'TV ignored configured audio'
@@ -130,6 +132,14 @@ try {
     Assert-True ($fixture.Audio -eq 'id-pc-configured') 'PC ignored configured audio'
     Assert-True (-not (Test-Path (Join-Path $state 'pc-displays'))) 'Snapshot was not retired'
     $fixture.FailHigh = $false
+    # A slow driver may reject the second request while still applying the first.
+    $fixture.DriverDelay = 24
+    $fixture.Calls.Clear()
+    & $tv
+    Assert-True ($fixture.Calls.Contains('/EnableAtPosition') -and $fixture.Calls.Contains('steam://open/bigpicture')) 'A pending HDMI activation was abandoned after the early retry'
+    $fixture.DriverDelay = 0
+    & $pc
+    Assert-True (($fixture.Active -join ',') -eq 'pc1,pc2') 'PC did not restore the layout after slow TV activation'
     $log = Get-Content (Join-Path $state 'mode.log') -Raw
     Assert-True ($log.Contains('power plan unavailable')) 'Lost power failure detail'
     Assert-True ($log.Contains('После отключения остальных экранов')) 'Lost topology failure detail'
