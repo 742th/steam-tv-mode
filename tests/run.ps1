@@ -132,6 +132,14 @@ try {
     Assert-True ($fixture.Audio -eq 'id-pc-configured') 'PC ignored configured audio'
     Assert-True (-not (Test-Path (Join-Path $state 'pc-displays'))) 'Snapshot was not retired'
     $fixture.FailHigh = $false
+    $fixture.EnableNeedsPosition = $true
+    $fixture.PositionReadyAfter = 10
+    $fixture.Calls.Clear()
+    & $tv
+    Assert-True (@($fixture.Calls | Where-Object { $_ -eq '/EnableAtPosition' }).Count -eq 2 -and $fixture.Calls.Contains('steam://open/bigpicture')) 'TV did not retry after HDMI became ready'
+    $fixture.PositionReadyAfter = 0
+    $fixture.EnableNeedsPosition = $false
+    & $pc
     # A slow driver may reject the second request while still applying the first.
     $fixture.DriverDelay = 24
     $fixture.Calls.Clear()

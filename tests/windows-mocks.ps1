@@ -48,6 +48,7 @@ function Invoke-MultiMonitorTool {
         }
         '/EnableAtPosition' {
             $fixture.PositionRequestedAt = $fixture.Seconds
+            if ($fixture.PositionReadyAfter -gt ($fixture.Seconds - $fixture.EnableRequestedAt)) { throw 'HDMI not ready' }
             if ($null -ne $fixture.PendingTvAt) { throw 'Activation already pending' }
             if ($Arguments[2] -ne '3840' -or $Arguments[3] -ne '0') { throw 'TV overlaps the PC displays' }
             $fixture.Active += $Arguments[1]

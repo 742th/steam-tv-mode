@@ -1,5 +1,7 @@
 ﻿# При входе в Windows этот скрипт переключает картинку и звук на ТВ и открывает Steam Big Picture.
 
+$scriptStartedAt = Get-Date -Format o
+
 # Настройки телевизора
 # В SoundVolumeView можно выбрать Item ID или ввести часть имени аудиовыхода ТВ.
 $TvAudioName = "Samsung"
@@ -11,7 +13,7 @@ $TvDetectTimeoutSeconds = 120
 . (Join-Path $PSScriptRoot 'mode-common.ps1')
 try {
     # Пока ищем телевизор, пользователь может отменить переход, запустив PC Mode.
-    Write-ModeLog 'TV Mode: скрипт запущен.'
+    Write-ModeLog 'TV Mode: скрипт запущен.' -Timestamp $scriptStartedAt
     $settings = Get-ModeSettings
     if ($settings) {
         if ($settings.TvAudioName) { $TvAudioName = $settings.TvAudioName; $audioMatchBy = 'Name' }
