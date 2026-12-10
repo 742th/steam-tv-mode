@@ -391,11 +391,32 @@ function Set-TvDisplayConfiguration {
         }
 
         Invoke-MultiMonitorTool -ToolPath $ToolPath -Arguments @("/enable", $TvMonitor.MonitorId)
-        if (-not (Wait-ForMonitorState -ToolPath $ToolPath -TimeoutSeconds 15 -RequiredMonitorIds @($TvMonitor.MonitorId))) {
+        # Некоторые драйверы включают ТВ только с явными координатами. Пробуем их рано,
+        # оставляя медленному HDMI прежнее суммарное время на подтверждение активации.
+        if (-not (Wait-ForMonitorState -ToolPath $ToolPath -TimeoutSeconds 3 -RequiredMonitorIds @($TvMonitor.MonitorId))) {
             $rightmost = $InitialRecords | Sort-Object Right -Descending | Select-Object -First 1
-            Write-ModeLog "TV Mode: /enable не активировал ТВ, пробуем /EnableAtPosition."
-            Invoke-MultiMonitorTool -ToolPath $ToolPath -Arguments @("/EnableAtPosition", $TvMonitor.MonitorId, [string]$rightmost.Right, [string]$rightmost.Y)
-            if (-not (Wait-ForMonitorState -ToolPath $ToolPath -TimeoutSeconds 15 -RequiredMonitorIds @($TvMonitor.MonitorId))) {
+            Write-ModeLog "TV Mode: активация ТВ ещё не подтверждена, пробуем /EnableAtPosition."
+            $positionArguments = @("/EnableAtPosition", $TvMonitor.MonitorId, [string]$rightmost.Right, [string]$rightmost.Y)
+            $activeTv = $null
+            $deadline = (Get-Date).AddSeconds(27)
+            foreach ($attempt in 1, 2) {
+                try {
+                    Invoke-MultiMonitorTool -ToolPath $ToolPath -Arguments $positionArguments
+                } catch {
+                    Write-ModeLog "TV Mode: /EnableAtPosition: $($_.Exception.Message)"
+                    if ($attempt -eq 1) {
+                        # Пока HDMI просыпается, /enable может завершиться самостоятельно.
+                        $remaining = [Math]::Max(0, [Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds) - 15)
+                        $activeTv = Wait-ForMonitorState -ToolPath $ToolPath -TimeoutSeconds $remaining -RequiredMonitorIds @($TvMonitor.MonitorId)
+                        if ($activeTv) { break }
+                        continue
+                    }
+                }
+                $remaining = [Math]::Max(0, [Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds))
+                $activeTv = Wait-ForMonitorState -ToolPath $ToolPath -TimeoutSeconds $remaining -RequiredMonitorIds @($TvMonitor.MonitorId)
+                break
+            }
+            if (-not $activeTv) {
                 throw "Телевизор не появился среди активных дисплеев после /enable и /EnableAtPosition."
             }
         }
