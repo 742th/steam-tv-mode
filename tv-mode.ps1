@@ -28,11 +28,15 @@ try {
 
     Invoke-ModeLock {
         if (-not (Test-ModeRequest $request)) { return }
-        if (-not (Set-TvDisplayConfiguration -ToolPath $MultiMonitorTool -TvMonitor $tv -StateDirectory $StateDirectory)) {
+        if (-not (Set-TvDisplayConfiguration -ToolPath $MultiMonitorTool -TvMonitor $tv -StateDirectory $StateDirectory -ExpectedPcIds $settings.PcMonitorIds)) {
             throw 'Не удалось включить только выбранный телевизор.'
         }
         Write-ModeLog 'TV Mode: Windows подтвердила переключение дисплеев.'
-        Set-ModeAudio $TvAudioName -MatchBy $audioMatchBy
+    }
+    if (-not (Test-ModeRequest $request)) { return }
+    Set-ModeAudio $TvAudioName -MatchBy $audioMatchBy -RequestToken $request
+    Invoke-ModeLock {
+        if (-not (Test-ModeRequest $request)) { return }
         try { Enable-TvPowerPlan } catch { Write-ModeLog "TV Mode: не удалось включить план питания: $_" }
         Start-Process 'steam://open/bigpicture'
         Write-ModeLog 'TV Mode: запрошен Steam Big Picture. Готово.'

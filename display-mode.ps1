@@ -73,28 +73,72 @@ function Get-MonitorRows {
     }
 }
 
-function Get-ScreenJson {
-    # Screen.AllScreens может вернуть кэш предыдущей раскладки. Новый процесс
-    # читает список заново после каждой команды переключения.
-    $query = @'
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms
-[System.Windows.Forms.Screen]::AllScreens |
-    Select-Object DeviceName, Bounds, Primary |
-    ConvertTo-Json -Depth 3 -Compress
-'@
-    $command = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($query))
-    $powershell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $json = Invoke-ModeNative $powershell @('-NoProfile', '-NonInteractive', '-EncodedCommand', $command)
-    if ([string]::IsNullOrWhiteSpace($json)) {
-        throw "Не удалось получить актуальный список экранов."
+# Читаем текущие режимы напрямую: Screen.AllScreens кеширует раскладку,
+# а запуск отдельного powershell.exe при каждом опросе задерживает переключение.
+function Initialize-DisplayReader {
+    if ('SteamDisplayReader' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static class SteamDisplayReader {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct Device {
+        public int Size;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Description;
+        public int Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Key;
     }
-    $json
+
+    // DEVMODEW: только поля дисплея, см. wingdi.h. Смещения одинаковы на x86 и x64.
+    [StructLayout(LayoutKind.Explicit, Size = 220)]
+    struct Mode {
+        [FieldOffset(68)] public ushort Size;
+        [FieldOffset(76)] public int X;
+        [FieldOffset(80)] public int Y;
+        [FieldOffset(84)] public int Orientation;
+        [FieldOffset(172)] public int Width;
+        [FieldOffset(176)] public int Height;
+        [FieldOffset(184)] public int Frequency;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool EnumDisplayDevices(string name, int index, ref Device device, int flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool EnumDisplaySettings(string name, int index, ref Mode mode);
+
+    public class Screen {
+        public string DeviceName;
+        public bool Primary;
+        public int X, Y, Width, Height, Orientation, Frequency;
+    }
+
+    public static IEnumerable<Screen> Read() {
+        const int attached = 1, primary = 4, currentSettings = -1;
+        for (int i = 0; ; i++) {
+            var device = new Device { Size = Marshal.SizeOf(typeof(Device)) };
+            if (!EnumDisplayDevices(null, i, ref device, 0)) yield break;
+            if ((device.Flags & attached) == 0) continue;
+            var mode = new Mode { Size = (ushort)Marshal.SizeOf(typeof(Mode)) };
+            if (!EnumDisplaySettings(device.Name, currentSettings, ref mode))
+                throw new InvalidOperationException("Cannot read display mode: " + device.Name);
+            yield return new Screen {
+                DeviceName = device.Name, Primary = (device.Flags & primary) != 0,
+                X = mode.X, Y = mode.Y, Width = mode.Width, Height = mode.Height,
+                Orientation = mode.Orientation, Frequency = mode.Frequency
+            };
+        }
+    }
+}
+'@
 }
 
 function Get-CurrentScreens {
-    $screens = Get-ScreenJson | ConvertFrom-Json
-    foreach ($screen in $screens) { $screen }
+    Initialize-DisplayReader
+    [SteamDisplayReader]::Read()
 }
 
 function Get-ActiveMonitorRecords {
@@ -119,9 +163,13 @@ function Get-ActiveMonitorRecords {
             DisplayName = [string]$Screen.DeviceName
             MonitorName = [string]$MatchingRows[0].'Monitor Name'
             MonitorId = $MonitorId
-            X = $Screen.Bounds.X
-            Y = $Screen.Bounds.Y
-            Right = $Screen.Bounds.Right
+            X = $Screen.X
+            Y = $Screen.Y
+            Right = $Screen.X + $Screen.Width
+            Width = $Screen.Width
+            Height = $Screen.Height
+            Frequency = $Screen.Frequency
+            Orientation = $Screen.Orientation
             IsPrimary = $Screen.Primary
         }
     }
@@ -186,10 +234,15 @@ function Wait-ForMonitorState {
             }
 
             foreach ($Expected in $ExpectedLayout) {
-                if (@($Records | Where-Object {
-                    $_.MonitorId -eq $Expected.MonitorId -and $_.X -eq $Expected.X -and
-                    $_.Y -eq $Expected.Y -and $_.IsPrimary -eq $Expected.IsPrimary
-                }).Count -ne 1) { $StateMatches = $false }
+                $actual = @($Records | Where-Object { $_.MonitorId -eq $Expected.MonitorId })
+                if ($actual.Count -ne 1) { $StateMatches = $false; break }
+                # Старые снимки содержат только положение и признак основного экрана.
+                foreach ($field in 'X','Y','IsPrimary','Width','Height','Frequency','Orientation') {
+                    if ($null -ne $Expected.$field -and $actual[0].$field -ne $Expected.$field) {
+                        $StateMatches = $false
+                        break
+                    }
+                }
             }
 
             if ($StateMatches) {
@@ -221,6 +274,7 @@ function Find-TvMonitor {
     }
 
     $Deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $fastUntil = (Get-Date).AddSeconds(5)
     do {
         if ($RequestToken -and -not (Test-ModeRequest $RequestToken)) { return }
         try {
@@ -243,7 +297,7 @@ function Find-TvMonitor {
         }
 
         if ((Get-Date) -lt $Deadline) {
-            Start-Sleep -Seconds 2
+            if ((Get-Date) -lt $fastUntil) { Start-Sleep -Milliseconds 500 } else { Start-Sleep -Seconds 2 }
         }
     } while ((Get-Date) -lt $Deadline)
 
@@ -314,7 +368,7 @@ function Save-PcDisplayConfiguration {
             throw "MultiMonitorTool не сохранил конфигурацию дисплеев."
         }
 
-        $Manifest = [pscustomobject]@{ ActiveMonitorIds = @($Records.MonitorId); Layout = @($Records | Select-Object MonitorId, X, Y, IsPrimary) }
+        $Manifest = [pscustomobject]@{ ActiveMonitorIds = @($Records.MonitorId); Layout = @($Records | Select-Object MonitorId, X, Y, IsPrimary, Width, Height, Frequency, Orientation) }
         $Manifest | ConvertTo-Json -Compress | Set-Content -LiteralPath $TempManifestPath -Encoding UTF8 -ErrorAction Stop
 
         [IO.Directory]::Move($staging, $directory)
@@ -368,15 +422,23 @@ function Set-TvDisplayConfiguration {
     param(
         [Parameter(Mandatory = $true)][string]$ToolPath,
         [Parameter(Mandatory = $true)][object]$TvMonitor,
-        [Parameter(Mandatory = $true)][string]$StateDirectory
+        [Parameter(Mandatory = $true)][string]$StateDirectory,
+        [string[]]$ExpectedPcIds
     )
 
     $SnapshotReady = $false
     try {
-        $InitialRecords = @(Get-ActiveMonitorRecords -ToolPath $ToolPath)
+        $Snapshot = Get-DisplaySnapshot -StateDirectory $StateDirectory
+        if (-not $Snapshot -and $ExpectedPcIds) {
+            $InitialRecords = Wait-ForMonitorState -ToolPath $ToolPath -ExpectedMonitorIds $ExpectedPcIds
+            if (-not $InitialRecords) {
+                throw "Рабочие мониторы не соответствуют настройкам. Проверь подключение или повтори установку."
+            }
+        } else {
+            $InitialRecords = @(Get-ActiveMonitorRecords -ToolPath $ToolPath)
+        }
         $InitialIds = @($InitialRecords | ForEach-Object { $_.MonitorId } | Sort-Object -Unique)
 
-        $Snapshot = Get-DisplaySnapshot -StateDirectory $StateDirectory
         if (-not $Snapshot) {
             if ($InitialIds -contains $TvMonitor.MonitorId -or $InitialIds.Count -eq 0) {
                 throw "Для первого переключения включи в параметрах Windows только рабочие мониторы. ТВ оставь подключённым."
@@ -390,6 +452,7 @@ function Set-TvDisplayConfiguration {
             return $true
         }
 
+        Write-ModeLog "TV Mode: снимок ПК готов, включаем ТВ."
         Invoke-MultiMonitorTool -ToolPath $ToolPath -Arguments @("/enable", $TvMonitor.MonitorId)
         # Некоторые драйверы включают ТВ только с явными координатами. Пробуем их рано,
         # оставляя медленному HDMI прежнее суммарное время на подтверждение активации.
@@ -421,6 +484,7 @@ function Set-TvDisplayConfiguration {
             }
         }
 
+        Write-ModeLog "TV Mode: ТВ активен, назначаем основным."
         Invoke-MultiMonitorTool -ToolPath $ToolPath -Arguments @("/SetPrimary", $TvMonitor.MonitorId)
         $PrimaryTvRecords = Wait-ForMonitorState -ToolPath $ToolPath -TimeoutSeconds 15 -PrimaryMonitorId $TvMonitor.MonitorId
         if (-not $PrimaryTvRecords) {
@@ -429,6 +493,7 @@ function Set-TvDisplayConfiguration {
 
         $OtherMonitorIds = @($PrimaryTvRecords | Where-Object { $_.MonitorId -ne $TvMonitor.MonitorId } | ForEach-Object { $_.MonitorId } | Sort-Object -Unique)
         if ($OtherMonitorIds.Count -gt 0) {
+            Write-ModeLog "TV Mode: ТВ основной, отключаем рабочие мониторы."
             $DisableArguments = @("/disable") + $OtherMonitorIds
             Invoke-MultiMonitorTool -ToolPath $ToolPath -Arguments $DisableArguments
         }
