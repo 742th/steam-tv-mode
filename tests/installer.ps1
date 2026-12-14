@@ -6,10 +6,15 @@ $installer = Join-Path $folder 'install-task.ps1'
 $idFile = Join-Path $folder 'mode-settings.json'
 $tvId = 'DISPLAY\TV\01'
 $registered = [Collections.ArrayList]::new()
-$script:readAnswers = [Collections.Generic.Queue[string]]::new()
+$readAnswers = [Collections.Generic.Queue[string]]::new()
 
 function Get-MonitorRows {
     [pscustomobject]@{ Disconnected = 'No'; 'Monitor ID' = $tvId; 'Monitor Name' = 'TV' }
+}
+function Get-ActiveMonitorRecords {
+    [pscustomobject]@{MonitorId='pc1'}
+    [pscustomobject]@{MonitorId='pc2'}
+    if ($activeTv) { [pscustomobject]@{MonitorId=$tvId} }
 }
 function Get-PlaybackDevices {
     [pscustomobject]@{ Name = 'TV Sound'; 'Device Name' = 'HDMI Audio'; 'Item ID' = 'tv-sound' }
@@ -17,8 +22,8 @@ function Get-PlaybackDevices {
 }
 function Read-Host {
     param([string]$Prompt)
-    if ($script:readAnswers.Count -eq 0) { throw "Unexpected prompt: $Prompt" }
-    return $script:readAnswers.Dequeue()
+    if ($readAnswers.Count -eq 0) { throw "Unexpected prompt: $Prompt" }
+    return $readAnswers.Dequeue()
 }
 function New-ScheduledTaskAction { param($Execute, $Argument); $PSBoundParameters }
 function New-ScheduledTaskTrigger { param([switch]$AtLogOn, $User); $PSBoundParameters }
@@ -46,6 +51,10 @@ try {
         & $installer -TvDisplayId 'DISPLAY\OTHER' 2>$null
         if ($LASTEXITCODE -ne 1 -or (Test-Path $idFile)) { throw 'Unknown monitor was accepted' }
 
+        $activeTv = $true
+        & $installer -TvAudioId tv-sound -PcAudioId pc-sound -TvDisplayId $tvId 2>$null
+        if ($LASTEXITCODE -ne 1 -or (Test-Path $idFile)) { throw 'Active TV was saved as a PC monitor' }
+        $activeTv = $false
         $failRegistration = $false
         & $installer -TvAudioId tv-sound -PcAudioId pc-sound -TvDisplayId $tvId
         $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -61,20 +70,20 @@ try {
 
         & $installer -TvAudioName Samsung -PcAudioId pc-sound -TvDisplayId $tvId
         $settings = Get-Content $idFile -Raw | ConvertFrom-Json
-        if ($settings.TvAudioName -ne 'Samsung' -or $settings.TvAudioId) {
+        if (($settings.PcMonitorIds -join ',') -ne 'pc1,pc2' -or $settings.TvAudioName -ne 'Samsung' -or $settings.TvAudioId) {
             throw 'TvAudioName command-line parameter was not persisted'
         }
 
         [void]$readAnswers.Enqueue('3')
-        [void]$readAnswers.Enqueue('Samsung')
+        [void]$readAnswers.Enqueue('Samsung HDMI')
         & $installer -PcAudioId pc-sound -TvDisplayId $tvId
         $settings = Get-Content $idFile -Raw | ConvertFrom-Json
-        if ($settings.TvAudioName -ne 'Samsung' -or $settings.TvAudioId) {
+        if ($readAnswers.Count -or $settings.TvAudioName -ne 'Samsung HDMI' -or $settings.TvAudioId) {
             throw 'Custom TV audio name was not persisted as the sole TV selector'
         }
 
         & $installer -TvAudioName Samsung -TvAudioId tv-sound -PcAudioId pc-sound -TvDisplayId $tvId 2>$null
-        if ($LASTEXITCODE -ne 1 -or (Get-Content $idFile -Raw | ConvertFrom-Json).TvAudioName -ne 'Samsung') {
+        if ($LASTEXITCODE -ne 1 -or (Get-Content $idFile -Raw | ConvertFrom-Json).TvAudioName -ne 'Samsung HDMI') {
             throw 'Conflicting TV audio selectors were accepted or changed the saved configuration'
         }
 

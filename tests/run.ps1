@@ -7,6 +7,8 @@ function Assert-True ($condition, $message) {
     if (-not $condition) { throw $message }
 }
 try {
+    . (Join-Path $root 'display-mode.ps1')
+    Initialize-DisplayReader
     if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
         . (Join-Path $root 'display-mode.ps1')
         $timedOut = $false
@@ -18,13 +20,15 @@ try {
         Assert-True ($screens.Count -gt 0) 'The Windows PowerShell screen query returned no displays'
         Assert-True (@($screens | Where-Object Primary).Count -eq 1) 'The Windows PowerShell screen query did not identify a primary display'
         foreach ($screen in $screens) {
-            Assert-True ($screen.DeviceName -and $null -ne $screen.Bounds.Right) 'The Windows PowerShell screen query lost the name or bounds'
+            Assert-True ($screen.DeviceName -and $screen.Width -gt 0 -and $screen.Height -gt 0 -and $screen.Frequency -ge 0) 'The Windows PowerShell screen query lost the name or bounds'
         }
     }
     & {
         . (Join-Path $root 'display-mode.ps1')
-        function Get-ScreenJson {
-            '[{"DeviceName":"DISPLAY1","Primary":true},{"DeviceName":"DISPLAY2","Primary":false}]'
+        function Get-CurrentScreens {
+            foreach ($name in 'DISPLAY1', 'DISPLAY2') {
+                [pscustomobject]@{DeviceName=$name; Primary=$name -eq 'DISPLAY1'; Width=1920; Height=1080; X=-1920; Frequency=144; Orientation=1}
+            }
         }
         function Get-MonitorRows {
             param($ToolPath)
@@ -33,6 +37,7 @@ try {
             }
         }
         $records = @(Get-ActiveMonitorRecords -ToolPath 'fixture')
+        Assert-True ($records[1].Frequency -eq 144 -and $records[1].Orientation -eq 1 -and $records[1].Right -eq 0) 'Display mode was lost'
         Assert-True (($records.MonitorId -join ',') -eq 'id-DISPLAY1,id-DISPLAY2') 'Two displays must match two distinct monitor IDs'
     }
     New-Item -ItemType Directory $temp | Out-Null
@@ -99,6 +104,39 @@ try {
     & $pc -ExpectedListener $firstListener
     Assert-True ($fixture.Scheme -eq $original) 'Repeated TV activation overwrote the previous power scheme'
     Assert-True (($fixture.Active -join ',') -eq 'pc1,pc2' -and $fixture.Calls.Contains('/LoadConfig')) 'PC did not restore both displays'
+    $config = Join-Path $temp 'mode-settings.json'
+    @{ MonitorId = $fixture.Id; PcMonitorIds = @('pc1','pc2'); TvAudioName = 'Samsung'; PcAudioId = 'id-Realtek' } |
+        ConvertTo-Json | Set-Content $config -Encoding UTF8
+    $fixture.Active = @('pc1')
+    $fixture.Calls.Clear()
+    & $tv
+    Assert-True (-not $fixture.Calls.Contains('/SaveConfig') -and -not $fixture.Calls.Contains('/enable')) 'Incomplete PC desktop was saved'
+    $fixture.WakePcAt = $fixture.Seconds + 1
+    & $tv
+    $snapshot = Join-Path $temp 'steam-tv-mode/pc-displays/pc-displays.json'
+    Assert-True (((Get-Content $snapshot -Raw | ConvertFrom-Json).ActiveMonitorIds -join ',') -eq 'pc1,pc2') 'Late monitor missing'
+    foreach ($field in 'Width','Height','Frequency','Orientation') {
+        $fixture.WrongField = $field
+        & $pc
+        Assert-True ($LASTEXITCODE -eq 1 -and (Test-Path $snapshot)) "Ignored wrong $field"
+    }
+    $fixture.WrongField = $null
+    & $pc
+    Assert-True (-not (Test-Path $snapshot)) 'Corrected display modes did not retire snapshot'
+    & $tv
+    $legacy = Get-Content $snapshot -Raw | ConvertFrom-Json
+    $legacy.Layout = @($legacy.Layout | Select-Object MonitorId, X, Y, IsPrimary)
+    $legacy | ConvertTo-Json -Depth 4 | Set-Content $snapshot -Encoding UTF8
+    & $pc
+    Assert-True (-not (Test-Path $snapshot) -and ($fixture.Active -join ',') -eq 'pc1,pc2') 'Old snapshot cannot be restored'
+    $fixture.Calls.Clear()
+    $fixture.CancelAudio = $true
+    $fixture.AudioAppearsAfter = $fixture.AudioReads + 3
+    & $tv
+    Assert-True (-not $fixture.CancelAudio -and ($fixture.Active -join ',') -eq 'pc1,pc2') 'PC request missed during HDMI audio wait'
+    Assert-True ($fixture.Audio -eq 'id-Realtek' -and -not $fixture.Calls.Contains('steam://open/bigpicture')) 'Canceled TV request resumed after audio wait'
+    $fixture.AudioAppearsAfter = 0
+    Remove-Item $config
     # An unintended output topology must switch straight back to PC before touching audio or Steam.
     $fixture.WrongTopology = $true
     $fixture.Reads = 0

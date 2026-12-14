@@ -48,6 +48,10 @@ try {
         $display = $displays[$index - 1]
     }
 
+    $pcScreens = @(Get-ActiveMonitorRecords -ToolPath (Join-Path $PSScriptRoot 'MultiMonitorTool.exe'))
+    if (-not $pcScreens.Count -or $pcScreens.MonitorId -contains $display.'Monitor ID') {
+        throw 'Оставь активными только рабочие мониторы и повтори установку.'
+    }
     $devices = @(Get-PlaybackDevices)
     if (-not $devices.Count) { throw 'SoundVolumeView не нашёл устройства воспроизведения.' }
     function Select-TvAudio([string]$Id, [string]$Name) {
@@ -90,7 +94,7 @@ try {
         return $devices[$index - 1].'Item ID'
     }
     $tvAudio = Select-TvAudio $TvAudioId $TvAudioName
-    $settings = [ordered]@{ MonitorId = $display.'Monitor ID' }
+    $settings = [ordered]@{ MonitorId = $display.'Monitor ID'; PcMonitorIds = @($pcScreens.MonitorId) }
     if ($tvAudio.Id) { $settings['TvAudioId'] = $tvAudio.Id }
     else { $settings['TvAudioName'] = $tvAudio.Name }
     $settings['PcAudioId'] = Select-AudioId 'Номер устройства для вывода звука в режиме ПК' $PcAudioId

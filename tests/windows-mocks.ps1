@@ -28,8 +28,14 @@ function Get-ActiveMonitorRecords {
         $fixture.Active += $fixture.Id
         $fixture.PendingTvAt = $null
     }
+    if ($fixture.WakePcAt -and $fixture.Seconds -ge $fixture.WakePcAt) {
+        $fixture.Active += 'pc2'
+        $fixture.WakePcAt = $null
+    }
     foreach ($id in $fixture.Active) {
-        [pscustomobject]@{ MonitorId = $id; MonitorName = $id; IsPrimary = $id -eq $fixture.Active[0]; X = if ($id -eq 'pc2') { 1920 } else { 0 }; Y = 0; Right = if ($id -eq 'pc2') { 3840 } else { 1920 } }
+        $record = [pscustomobject]@{ Width = 1920; Height = 1080; Frequency = 60; Orientation = 0; MonitorId = $id; MonitorName = $id; IsPrimary = $id -eq $fixture.Active[0]; X = if ($id -eq 'pc2') { 1920 } else { 0 }; Y = 0; Right = if ($id -eq 'pc2') { 3840 } else { 1920 } }
+        if ($fixture.WrongField -and $id -eq 'pc2') { $record.($fixture.WrongField)++ }
+        $record
     }
 }
 function Invoke-MultiMonitorTool {
@@ -68,6 +74,10 @@ function Get-Date {
 function Start-Sleep {
     param([int]$Seconds, [int]$Milliseconds)
     $fixture.Seconds += $Seconds + $Milliseconds / 1000
+    if ($fixture.CancelAudio -and $fixture.Active[0] -eq $fixture.Id) {
+        $fixture.CancelAudio = $false
+        & (Join-Path $fixture.Temp 'pc-mode.ps1') -ExpectedListener $fixture.LiveListener
+    }
     if ($fixture.CancelOnWait -and $fixture.Reads -eq 1) {
         $token = [IO.File]::ReadAllText((Join-Path $fixture.Temp 'steam-tv-mode/listener'))
         & (Join-Path $fixture.Temp 'pc-mode.ps1') -ExpectedListener $token

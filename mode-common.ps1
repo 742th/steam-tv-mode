@@ -98,15 +98,16 @@ function Get-ConfiguredMonitorId {
     if ([IO.File]::Exists($path)) { [IO.File]::ReadAllText($path).Trim() }
 }
 
-function Set-ModeAudio([string]$Name, [ValidateSet('Auto','Id','Name')][string]$MatchBy = 'Auto') {
+function Set-ModeAudio([string]$Name, [ValidateSet('Auto','Id','Name')][string]$MatchBy = 'Auto', [string]$RequestToken) {
     $tool = Join-Path $PSScriptRoot 'SoundVolumeView.exe'
     if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { throw "Не найден $tool" }
     if ([string]::IsNullOrWhiteSpace($Name)) { throw 'Не задано аудиоустройство для режима.' }
 
     $selector = $Name.Trim()
     $deadline = (Get-Date).AddSeconds(15)
-    $lastFailure = $null
-    do {
+    # Блокируем только одну попытку. Между попытками PC Mode может отменить ожидание HDMI.
+    $attempt = {
+        if ($RequestToken -and -not (Test-ModeRequest $RequestToken)) { return }
         $devices = @()
         $readFailure = $null
         try {
@@ -160,6 +161,12 @@ function Set-ModeAudio([string]$Name, [ValidateSet('Auto','Id','Name')][string]$
             else { $lastFailure = "Аудиоустройство '$selector' пока не найдено в SoundVolumeView." }
         }
 
+        return $lastFailure
+    }
+
+    do {
+        $lastFailure = Invoke-ModeLock $attempt
+        if (-not $lastFailure) { return }
         if ((Get-Date) -ge $deadline) {
             throw "Не удалось назначить аудиоустройство '$selector' за 15 секунд. $lastFailure"
         }
