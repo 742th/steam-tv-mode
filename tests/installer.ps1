@@ -24,7 +24,7 @@ function New-ScheduledTaskAction { param($Execute, $Argument); $PSBoundParameter
 function New-ScheduledTaskTrigger { param([switch]$AtLogOn, $User); $PSBoundParameters }
 function New-ScheduledTaskPrincipal { param($UserId, $LogonType, $RunLevel); $PSBoundParameters }
 function New-ScheduledTaskSettingsSet {
-    param([switch]$StartWhenAvailable, [switch]$AllowStartIfOnBatteries, [switch]$DontStopIfGoingOnBatteries)
+    param([int]$Priority, [switch]$StartWhenAvailable, [switch]$AllowStartIfOnBatteries, [switch]$DontStopIfGoingOnBatteries)
     $PSBoundParameters
 }
 function Register-ScheduledTask {
@@ -52,7 +52,7 @@ try {
         $task = $registered[0]
         if ($registered.Count -ne 1 -or $task.Principal.RunLevel -ne 'Limited' -or
             $task.Principal.LogonType -ne 'Interactive' -or $task.Principal.UserId -ne $user -or
-            -not $task.Trigger.AtLogOn -or $task.Trigger.User -ne $user -or
+            -not $task.Trigger.AtLogOn -or $task.Trigger.User -ne $user -or $task.Settings.Priority -ne 5 -or
             $task.Action.Argument -notlike '*-File "*"' -or (Get-Content $idFile -Raw | ConvertFrom-Json).MonitorId -ne $tvId -or
             (Get-Content $idFile -Raw | ConvertFrom-Json).TvAudioId -ne 'tv-sound' -or
             (Get-Content $idFile -Raw | ConvertFrom-Json).PcAudioId -ne 'pc-sound') {

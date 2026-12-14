@@ -16,10 +16,10 @@ function Invoke-ModeLock([scriptblock]$Action) {
     } finally { $mutex.Dispose() }
 }
 
-function Write-ModeLog([string]$Message) {
+function Write-ModeLog([string]$Message, [string]$Timestamp = (Get-Date -Format o)) {
     Write-Host $Message
     Invoke-ModeLock {
-        Add-Content -LiteralPath $LogFile -Encoding UTF8 -Value "$(Get-Date -Format o) [$PID] $Message"
+        Add-Content -LiteralPath $LogFile -Encoding UTF8 -Value "$Timestamp [$PID] $Message"
     }
 }
 

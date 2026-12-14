@@ -102,7 +102,8 @@ try {
     $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    # Переключение экрана при входе должно конкурировать с другими приложениями на обычном приоритете.
+    $settings = New-ScheduledTaskSettingsSet -Priority 5 -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 
     $configPath = Join-Path $PSScriptRoot 'mode-settings.json'
     $tempPath = "$configPath.$([guid]::NewGuid()).tmp"
